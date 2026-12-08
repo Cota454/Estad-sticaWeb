@@ -45,7 +45,9 @@ import {
   Operario,
   AttendanceReason,
   OperariosAttendanceStore,
-  OperariosPlanConfig
+  OperariosPlanConfig,
+  OperariosWordSettings,
+  DEFAULT_OPERARIOS_WORD_SETTINGS
 } from '../types/operarios';
 import {
   loadOperarios,
@@ -57,7 +59,9 @@ import {
   saveAttendanceStore,
   loadOperariosPlanConfig,
   saveOperariosPlanConfig,
-  loadIntReparadasUploadMeta
+  loadIntReparadasUploadMeta,
+  loadOperariosWordSettings,
+  saveOperariosWordSettings
 } from '../utils/operariosStorage';
 import {
   getLocalPcTodayStr,
@@ -170,6 +174,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
   const [reasons, setReasons] = useState<AttendanceReason[]>(() => loadAttendanceReasons());
   const [attendanceStore, setAttendanceStore] = useState<OperariosAttendanceStore>(() => loadAttendanceStore());
   const [planConfig, setPlanConfig] = useState<OperariosPlanConfig>(() => loadOperariosPlanConfig());
+  const [wordSettings, setWordSettings] = useState<OperariosWordSettings>(() => loadOperariosWordSettings());
 
   // Sync from IndexedDB if needed
   useEffect(() => {
@@ -187,6 +192,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
 
   // Preview Modal & Notifications
   const [isPreviewOpen, setIsPreviewOpen] = useState<boolean>(false);
+  const [showWordConfig, setShowWordConfig] = useState<boolean>(false);
   const [feedbackMsg, setFeedbackMsg] = useState<{ type: 'success' | 'error'; text: string } | null>(null);
 
   // Operarios form state (Configuración)
@@ -340,6 +346,14 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
     updatePlan({ mode: 'custom', customValue: parsed });
   };
 
+  const updateWordSettings = (patch: Partial<OperariosWordSettings>) => {
+    setWordSettings(prev => {
+      const next = { ...prev, ...patch };
+      saveOperariosWordSettings(next);
+      return next;
+    });
+  };
+
   // --- Word Export handler ---
   const handleExportWord = async () => {
     if (operarios.length === 0) {
@@ -351,11 +365,13 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
       monthKey: selectedMonth,
       dailyPlan,
       planBasis: planConfig.planBasis,
-      excelRowsInMonth
+      excelRowsInMonth,
+      excelFileName: uploadMeta?.fileName,
+      wordSettings
     });
-    const ok = await saveWordHtmlDoc(html, `Resumen_Operarios_${selectedMonth}`);
+    const ok = await saveWordHtmlDoc(html, `Informe_Oficial_Operarios_${selectedMonth}`);
     if (ok) {
-      showToast('success', 'Informe de Word generado y descargado correctamente.');
+      showToast('success', 'Informe ejecutivo de Word generado y descargado correctamente.');
     }
   };
 
@@ -1348,23 +1364,34 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
           </div>
         )}
 
-        {/* Word Summary Preview Modal (Improvement 2) */}
+        {/* Word Summary Preview Modal (Improvement 2 - Corporate Executive Layout) */}
         {isPreviewOpen && (
-          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
-            <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-5xl w-full max-h-[90vh] flex flex-col shadow-2xl">
+          <div className="fixed inset-0 z-50 bg-slate-950/85 backdrop-blur-sm flex items-center justify-center p-4 overflow-y-auto">
+            <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-5xl w-full max-h-[92vh] flex flex-col shadow-2xl">
               {/* Modal Header */}
               <div className="px-6 py-4 border-b border-slate-800 flex flex-wrap items-center justify-between gap-3">
                 <div>
                   <h2 className="text-base font-bold text-white flex items-center gap-2">
                     <FileText className="w-5 h-5 text-sky-400" />
-                    <span>Vista Previa del Informe Word — {formatMonthLabel(selectedMonth)}</span>
+                    <span>Vista Previa del Informe Ejecutivo — {formatMonthLabel(selectedMonth)}</span>
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5 font-mono tabular-nums">
-                    Plan diario: {dailyPlan} · Base Total Plan: {planConfig.planBasis === 'attendance' ? 'Asistencia (Trabajando)' : 'Fecha de Cierre (Excel)'} · Registros IntReparadas: {excelRowsInMonth}
+                    Plan diario: {dailyPlan} · Base: {planConfig.planBasis === 'attendance' ? 'Asistencia (Trabajando)' : 'Fecha de Cierre (Excel)'} · Reg. IntReparadas: {excelRowsInMonth}
                   </p>
                 </div>
 
-                <div className="flex items-center gap-2">
+                <div className="flex flex-wrap items-center gap-2">
+                  <button
+                    onClick={() => setShowWordConfig(prev => !prev)}
+                    className={`flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold border transition-colors cursor-pointer ${
+                      showWordConfig
+                        ? 'bg-sky-600/20 border-sky-500/50 text-sky-300'
+                        : 'bg-slate-800 hover:bg-slate-700 border-slate-700 text-slate-200'
+                    }`}
+                  >
+                    <Settings className="w-3.5 h-3.5" />
+                    <span>Personalizar Membrete</span>
+                  </button>
                   <button
                     onClick={handleExportWord}
                     className="flex items-center gap-1.5 px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
@@ -1382,83 +1409,231 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
               </div>
 
               {/* Modal Body */}
-              <div className="p-6 overflow-y-auto space-y-6">
+              <div className="p-6 overflow-y-auto space-y-5">
+                {/* Optional Corporate Letterhead Customizer */}
+                {showWordConfig && (
+                  <div className="bg-slate-950 border border-sky-500/30 rounded-xl p-4 space-y-3">
+                    <div className="flex items-center justify-between">
+                      <span className="text-xs font-bold text-sky-300 uppercase tracking-wider">
+                        Datos Oficiales del Membrete y Firmas del Word
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWordSettings(DEFAULT_OPERARIOS_WORD_SETTINGS);
+                          saveOperariosWordSettings(DEFAULT_OPERARIOS_WORD_SETTINGS);
+                        }}
+                        className="text-[11px] text-slate-400 hover:text-white underline cursor-pointer"
+                      >
+                        Restaurar predeterminados
+                      </button>
+                    </div>
+                    <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Gerencia / Empresa / Área</label>
+                        <input
+                          type="text"
+                          value={wordSettings.companyOrDept}
+                          onChange={(e) => updateWordSettings({ companyOrDept: e.target.value })}
+                          className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Título del Informe</label>
+                        <input
+                          type="text"
+                          value={wordSettings.reportTitle}
+                          onChange={(e) => updateWordSettings({ reportTitle: e.target.value })}
+                          className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Dirigido a (Destinatario / Jefatura)</label>
+                        <input
+                          type="text"
+                          value={wordSettings.recipient}
+                          onChange={(e) => updateWordSettings({ recipient: e.target.value })}
+                          className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Elaborado por</label>
+                        <input
+                          type="text"
+                          value={wordSettings.preparedBy}
+                          onChange={(e) => updateWordSettings({ preparedBy: e.target.value })}
+                          className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                      <div className="md:col-span-2">
+                        <label className="block text-[11px] text-slate-400 mb-1">Observaciones adicionales (opcional)</label>
+                        <textarea
+                          rows={2}
+                          value={wordSettings.observations}
+                          onChange={(e) => updateWordSettings({ observations: e.target.value })}
+                          placeholder="Agregue comentarios ejecutivos o acuerdos para incluir en la sección de conclusiones del Word..."
+                          className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                    </div>
+                  </div>
+                )}
+
                 {operarios.length === 0 ? (
                   <p className="text-xs text-slate-400 text-center py-8">
                     No hay operarios configurados para mostrar en el informe.
                   </p>
                 ) : (
-                  <>
-                    {/* Productivity Comparison Table */}
-                    <div className="space-y-2">
-                      <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                        1. Tabla Comparativa de Productividad (Cruce Exacto Despachador + Fecha de Cierre + Teléfono/Servicio)
+                  <div className="bg-white text-slate-800 rounded-xl p-6 sm:p-8 shadow-inner space-y-6">
+                    {/* Corporate Letterhead Preview */}
+                    <div className="border border-slate-900 overflow-hidden">
+                      <div className="grid grid-cols-1 sm:grid-cols-12">
+                        <div className="sm:col-span-8 bg-slate-900 text-white p-4 border-b-4 border-sky-600">
+                          <div className="text-[10px] font-bold uppercase tracking-wider text-sky-400">
+                            {wordSettings.companyOrDept}
+                          </div>
+                          <div className="text-base sm:text-lg font-bold leading-snug mt-1">
+                            {wordSettings.reportTitle}
+                          </div>
+                        </div>
+                        <div className="sm:col-span-4 bg-slate-800 text-slate-200 p-3.5 border-b-4 border-sky-600 text-[11px] space-y-1">
+                          <div className="flex justify-between">
+                            <span className="text-slate-400 font-bold">CÓDIGO:</span>
+                            <span className="font-mono font-bold text-white">INF-OP-{selectedMonth.replace('-', '')}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400 font-bold">PERÍODO:</span>
+                            <span className="font-bold text-sky-300">{formatMonthLabel(selectedMonth)}</span>
+                          </div>
+                          <div className="flex justify-between">
+                            <span className="text-slate-400 font-bold">ESTADO:</span>
+                            <span className="font-bold text-emerald-300">INFORME OFICIAL</span>
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Memo Metadata Grid */}
+                    <div className="grid grid-cols-1 sm:grid-cols-2 border border-slate-300 bg-slate-50 text-xs">
+                      <div className="p-2.5 border-b sm:border-r border-slate-200">
+                        <span className="font-bold text-slate-600">DIRIGIDO A: </span>
+                        <span className="text-slate-900">{wordSettings.recipient}</span>
+                      </div>
+                      <div className="p-2.5 border-b border-slate-200">
+                        <span className="font-bold text-slate-600">PLAN DIARIO: </span>
+                        <span className="font-bold text-slate-900">{dailyPlan} rep./día</span>
+                      </div>
+                      <div className="p-2.5 sm:border-r border-slate-200">
+                        <span className="font-bold text-slate-600">ELABORADO POR: </span>
+                        <span className="text-slate-900">{wordSettings.preparedBy}</span>
+                      </div>
+                      <div className="p-2.5">
+                        <span className="font-bold text-slate-600">FUENTE EXCEL: </span>
+                        <span className="text-slate-900">{uploadMeta?.fileName || 'IntReparadas'} ({excelRowsInMonth} reg.)</span>
+                      </div>
+                    </div>
+
+                    {/* Section 1: KPI Cards */}
+                    <div className="space-y-3">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
+                        1. Resumen Ejecutivo e Indicadores Globales
                       </h3>
-                      <div className="border border-slate-800 rounded-xl overflow-x-auto">
+                      <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
+                        <div className="border border-slate-300 border-t-4 border-t-slate-900 bg-slate-50 p-3">
+                          <div className="text-[10px] font-bold uppercase text-slate-500">Personal Evaluado</div>
+                          <div className="text-xl font-bold text-slate-900 font-mono tabular-nums mt-0.5">{reportRows.length}</div>
+                          <div className="text-[10px] text-slate-500">{reportTotals.diasExcel} días cierre · {reportTotals.diasAsist} asist.</div>
+                        </div>
+                        <div className="border border-slate-300 border-t-4 border-t-sky-600 bg-slate-50 p-3">
+                          <div className="text-[10px] font-bold uppercase text-slate-500">Rep. Efectivas</div>
+                          <div className="text-xl font-bold text-sky-700 font-mono tabular-nums mt-0.5">{reportTotals.repEf}</div>
+                          <div className="text-[10px] text-slate-500">Meta Total Plan: {reportTotals.plan}</div>
+                        </div>
+                        <div className={`border border-slate-300 border-t-4 p-3 ${reportTotals.diff >= 0 ? 'border-t-emerald-600 bg-emerald-50/70' : 'border-t-rose-600 bg-rose-50/70'}`}>
+                          <div className="text-[10px] font-bold uppercase text-slate-500">Balance vs. Plan</div>
+                          <div className={`text-xl font-bold font-mono tabular-nums mt-0.5 ${reportTotals.diff > 0 ? 'text-emerald-700' : reportTotals.diff < 0 ? 'text-rose-700' : 'text-slate-900'}`}>
+                            {reportTotals.diff > 0 ? `+${reportTotals.diff}` : reportTotals.diff}
+                          </div>
+                          <div className="text-[10px] text-slate-600">
+                            Cumplimiento: {reportTotals.plan > 0 ? Math.round((reportTotals.repEf / reportTotals.plan) * 1000) / 10 : 0}%
+                          </div>
+                        </div>
+                        <div className="border border-slate-300 border-t-4 border-t-amber-600 bg-slate-50 p-3">
+                          <div className="text-[10px] font-bold uppercase text-slate-500">Incidencias Asist.</div>
+                          <div className="text-xl font-bold text-amber-700 font-mono tabular-nums mt-0.5">
+                            {reportRows.reduce((s, r) => s + r.totalDiasJustificados + r.ausenciasInjustificadas, 0)}
+                          </div>
+                          <div className="text-[10px] text-slate-500">
+                            {reportRows.reduce((s, r) => s + r.totalDiasJustificados, 0)} justif. · {reportRows.reduce((s, r) => s + r.ausenciasInjustificadas, 0)} injustif.
+                          </div>
+                        </div>
+                      </div>
+                    </div>
+
+                    {/* Section 2: Productivity Comparison Table */}
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
+                        2. Cuadro Oficial de Productividad y Cumplimiento por Operario
+                      </h3>
+                      <div className="border border-slate-300 overflow-x-auto">
                         <table className="w-full text-xs border-collapse">
-                          <thead className="bg-slate-950 text-slate-300 border-b border-slate-800">
+                          <thead className="bg-slate-900 text-white">
                             <tr>
-                              <th className="px-4 py-3 text-left font-bold">Nombre + Código</th>
-                              <th className="px-4 py-3 text-center font-bold">Días Trabajado</th>
-                              <th className="px-4 py-3 text-center font-bold">Rep. Efectivas</th>
-                              <th className="px-4 py-3 text-center font-bold">Total Plan</th>
-                              <th className="px-4 py-3 text-center font-bold">Diferencia</th>
+                              <th className="px-3 py-2.5 text-center font-bold border border-slate-700">N°</th>
+                              <th className="px-3 py-2.5 text-left font-bold border border-slate-700">Nombre + Código</th>
+                              <th className="px-3 py-2.5 text-center font-bold border border-slate-700">Días Trabajado</th>
+                              <th className="px-3 py-2.5 text-center font-bold border border-slate-700">Rep. Efectivas</th>
+                              <th className="px-3 py-2.5 text-center font-bold border border-slate-700">Total Plan</th>
+                              <th className="px-3 py-2.5 text-center font-bold border border-slate-700">Diferencia</th>
+                              <th className="px-3 py-2.5 text-center font-bold border border-slate-700">% Cumpl. / Prom.</th>
                             </tr>
                           </thead>
-                          <tbody className="divide-y divide-slate-800">
-                            {reportRows.map(row => (
-                              <tr key={row.operario.id} className="hover:bg-slate-800/30">
-                                <td className="px-4 py-2.5 font-semibold text-white">
-                                  {row.displayNameAndCode}
-                                </td>
-                                <td className="px-4 py-2.5 text-center font-mono tabular-nums text-slate-200">
-                                  {row.diasTrabajadosExcel}
-                                  <span className="text-[10px] text-slate-500 ml-1">
-                                    (Asist: {row.diasLaboralesAsistencia})
-                                  </span>
-                                </td>
-                                <td className="px-4 py-2.5 text-center font-mono tabular-nums font-bold text-white">
-                                  {row.repEfectivas}
-                                </td>
-                                <td className="px-4 py-2.5 text-center font-mono tabular-nums text-slate-200">
-                                  {row.totalPlan}
-                                </td>
-                                <td
-                                  className={`px-4 py-2.5 text-center font-mono tabular-nums font-bold ${
-                                    row.diferencia > 0
-                                      ? 'bg-emerald-500/20 text-emerald-300'
-                                      : row.diferencia < 0
-                                      ? 'bg-rose-500/20 text-rose-300'
-                                      : 'text-slate-300'
-                                  }`}
-                                >
-                                  {row.diferencia > 0 ? `+${row.diferencia}` : row.diferencia}
-                                </td>
-                              </tr>
-                            ))}
-                            <tr className="bg-slate-950 font-bold border-t border-slate-700">
-                              <td className="px-4 py-3 text-white">
-                                TOTAL GENERAL ({reportRows.length} operarios)
-                              </td>
-                              <td className="px-4 py-3 text-center font-mono tabular-nums text-white">
-                                {reportTotals.diasExcel}
-                              </td>
-                              <td className="px-4 py-3 text-center font-mono tabular-nums text-white">
-                                {reportTotals.repEf}
-                              </td>
-                              <td className="px-4 py-3 text-center font-mono tabular-nums text-white">
-                                {reportTotals.plan}
-                              </td>
+                          <tbody>
+                            {reportRows.map((row, idx) => {
+                              const pct = row.totalPlan > 0 ? Math.round((row.repEfectivas / row.totalPlan) * 100) : (row.repEfectivas > 0 ? 100 : 0);
+                              const avgDay = row.diasTrabajadosExcel > 0 ? (row.repEfectivas / row.diasTrabajadosExcel).toFixed(1) : '0.0';
+                              return (
+                                <tr key={row.operario.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                                  <td className="px-3 py-2 text-center border border-slate-300 text-slate-500 font-mono">{idx + 1}</td>
+                                  <td className="px-3 py-2 font-bold border border-slate-300 text-slate-900">{row.displayNameAndCode}</td>
+                                  <td className="px-3 py-2 text-center border border-slate-300 font-mono tabular-nums">{row.diasTrabajadosExcel}</td>
+                                  <td className="px-3 py-2 text-center border border-slate-300 font-mono tabular-nums font-bold">{row.repEfectivas}</td>
+                                  <td className="px-3 py-2 text-center border border-slate-300 font-mono tabular-nums">{row.totalPlan}</td>
+                                  <td
+                                    className={`px-3 py-2 text-center border border-slate-300 font-mono tabular-nums font-bold ${
+                                      row.diferencia > 0
+                                        ? 'bg-emerald-100 text-emerald-800'
+                                        : row.diferencia < 0
+                                        ? 'bg-rose-100 text-rose-800'
+                                        : 'bg-slate-100 text-slate-700'
+                                    }`}
+                                  >
+                                    {row.diferencia > 0 ? `+${row.diferencia}` : row.diferencia}
+                                  </td>
+                                  <td className="px-3 py-2 text-center border border-slate-300 font-mono tabular-nums text-[11px]">
+                                    <strong>{pct}%</strong> <span className="text-slate-500">({avgDay}/d)</span>
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                            <tr className="bg-slate-800 text-white font-bold">
+                              <td colSpan={2} className="px-3 py-2.5 border border-slate-700">TOTAL GENERAL ({reportRows.length} operarios)</td>
+                              <td className="px-3 py-2.5 text-center border border-slate-700 font-mono tabular-nums">{reportTotals.diasExcel}</td>
+                              <td className="px-3 py-2.5 text-center border border-slate-700 font-mono tabular-nums">{reportTotals.repEf}</td>
+                              <td className="px-3 py-2.5 text-center border border-slate-700 font-mono tabular-nums">{reportTotals.plan}</td>
                               <td
-                                className={`px-4 py-3 text-center font-mono tabular-nums ${
+                                className={`px-3 py-2.5 text-center border border-slate-700 font-mono tabular-nums ${
                                   reportTotals.diff > 0
-                                    ? 'bg-emerald-500/25 text-emerald-300'
+                                    ? 'bg-emerald-100 text-emerald-900'
                                     : reportTotals.diff < 0
-                                    ? 'bg-rose-500/25 text-rose-300'
-                                    : 'text-slate-300'
+                                    ? 'bg-rose-100 text-rose-900'
+                                    : 'bg-slate-100 text-slate-800'
                                 }`}
                               >
                                 {reportTotals.diff > 0 ? `+${reportTotals.diff}` : reportTotals.diff}
+                              </td>
+                              <td className="px-3 py-2.5 text-center border border-slate-700 font-mono tabular-nums">
+                                {reportTotals.plan > 0 ? Math.round((reportTotals.repEf / reportTotals.plan) * 1000) / 10 : 0}%
                               </td>
                             </tr>
                           </tbody>
@@ -1466,72 +1641,114 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                       </div>
                     </div>
 
-                    {/* Conflicts Warning Section (if any) */}
-                    {totalConflictsCount > 0 && (
-                      <div className="bg-amber-950/30 border border-amber-500/40 rounded-xl p-4 space-y-2">
-                        <div className="flex items-center gap-2 text-xs font-bold text-amber-300">
-                          <AlertTriangle className="w-4 h-4 text-amber-400 shrink-0" />
-                          <span>Conflictos detectados entre Asistencia e IntReparadas ({totalConflictsCount})</span>
-                        </div>
-                        <ul className="space-y-1 text-xs text-amber-200/90 list-disc pl-5">
-                          {reportRows.flatMap(r =>
-                            r.conflicts.map(c => (
-                              <li key={`${r.operario.id}_${c.dateStr}`}>
-                                <strong>{r.displayNameAndCode}</strong> — {c.dateStr}: marcado como <em>"{c.reasonName}"</em>, pero aparecen <strong className="font-mono">{c.excelRepairsCount}</strong> reparación(es) en Excel.
-                              </li>
-                            ))
-                          )}
-                        </ul>
-                      </div>
-                    )}
-
-                    {/* Justified & Unjustified Absences Summary per Operario */}
-                    <div className="space-y-2.5">
-                      <h3 className="text-xs font-bold text-slate-200 uppercase tracking-wider">
-                        2. Resumen de Días Justificados y Ausencias Injustificadas por Operario
+                    {/* Section 3: Consolidated Attendance Table */}
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
+                        3. Resumen de Días Justificados y Ausencias Injustificadas por Operario
                       </h3>
-                      <div className="grid grid-cols-1 md:grid-cols-2 gap-3">
-                        {reportRows.map(row => {
-                          const hasJust = row.justificaciones.length > 0;
-                          const hasUnjust = row.ausenciasInjustificadas > 0;
-                          return (
-                            <div
-                              key={row.operario.id}
-                              className="bg-slate-950 border border-slate-800 rounded-xl p-3.5 space-y-2"
-                            >
-                              <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-800 pb-2">
-                                <span className="font-bold text-xs text-white">{row.displayNameAndCode}</span>
-                                <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                                  Trab: {row.diasLaboralesAsistencia} · Just: {row.totalDiasJustificados} · Injust: {row.ausenciasInjustificadas}
-                                </span>
-                              </div>
-                              {!hasJust && !hasUnjust ? (
-                                <p className="text-[11px] text-emerald-400">
-                                  Sin días justificados ni ausencias injustificadas registradas en el mes.
-                                </p>
-                              ) : (
-                                <ul className="space-y-1 text-[11px] text-slate-300">
-                                  {row.justificaciones.map(j => (
-                                    <li key={j.reasonId}>
-                                      <strong className="text-sky-300">{j.reasonName}:</strong>{' '}
-                                      <span className="font-mono font-bold">{j.count}</span> día(s) ({j.dates.map(d => d.slice(8) + '/' + d.slice(5, 7)).join(', ')})
-                                      {j.description && <span className="text-slate-500"> — {j.description}</span>}
-                                    </li>
-                                  ))}
-                                  {hasUnjust && (
-                                    <li className="text-rose-300">
-                                      <strong>Ausencia Injustificada:</strong>{' '}
-                                      <span className="font-mono font-bold">{row.ausenciasInjustificadas}</span> día(s) ({row.ausenciaInjustificadaDates.map(d => d.slice(8) + '/' + d.slice(5, 7)).join(', ')})
-                                    </li>
-                                  )}
-                                </ul>
-                              )}
-                            </div>
-                          );
-                        })}
+                      <div className="border border-slate-300 overflow-x-auto">
+                        <table className="w-full text-xs border-collapse">
+                          <thead className="bg-slate-800 text-white">
+                            <tr>
+                              <th className="px-3 py-2 text-left font-bold border border-slate-700">Nombre + Código</th>
+                              <th className="px-3 py-2 text-center font-bold border border-slate-700">Trabajando</th>
+                              <th className="px-3 py-2 text-center font-bold border border-slate-700">Justif.</th>
+                              <th className="px-3 py-2 text-center font-bold border border-slate-700">Aus. Injustif.</th>
+                              <th className="px-3 py-2 text-left font-bold border border-slate-700">Detalle de Motivos y Fechas</th>
+                            </tr>
+                          </thead>
+                          <tbody>
+                            {reportRows.map((row, idx) => {
+                              const hasJust = row.justificaciones.length > 0;
+                              const hasUnjust = row.ausenciasInjustificadas > 0;
+                              return (
+                                <tr key={row.operario.id} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                                  <td className="px-3 py-2 border border-slate-300 font-bold text-slate-900 align-top">
+                                    {row.displayNameAndCode}
+                                  </td>
+                                  <td className="px-3 py-2 border border-slate-300 text-center font-mono tabular-nums font-bold text-emerald-700 align-top">
+                                    {row.diasLaboralesAsistencia}
+                                  </td>
+                                  <td className="px-3 py-2 border border-slate-300 text-center font-mono tabular-nums font-bold text-sky-700 align-top">
+                                    {row.totalDiasJustificados}
+                                  </td>
+                                  <td className={`px-3 py-2 border border-slate-300 text-center font-mono tabular-nums font-bold align-top ${hasUnjust ? 'bg-rose-100 text-rose-800' : 'text-slate-500'}`}>
+                                    {row.ausenciasInjustificadas}
+                                  </td>
+                                  <td className="px-3 py-2 border border-slate-300 text-[11px] align-top">
+                                    {!hasJust && !hasUnjust ? (
+                                      <span className="text-emerald-700">Asistencia regular sin novedades.</span>
+                                    ) : (
+                                      <div className="space-y-1">
+                                        {row.justificaciones.map(j => (
+                                          <div key={j.reasonId}>
+                                            <strong>• {j.reasonName}</strong> ({j.count}d):{' '}
+                                            <span className="text-sky-700 font-mono">
+                                              {j.dates.map(d => d.slice(8) + '/' + d.slice(5, 7)).join(', ')}
+                                            </span>
+                                            {j.description && <span className="text-slate-500"> — {j.description}</span>}
+                                          </div>
+                                        ))}
+                                        {hasUnjust && (
+                                          <div className="text-rose-700 font-semibold">
+                                            • Ausencia Injustificada ({row.ausenciasInjustificadas}d):{' '}
+                                            <span className="font-mono">
+                                              {row.ausenciaInjustificadaDates.map(d => d.slice(8) + '/' + d.slice(5, 7)).join(', ')}
+                                            </span>
+                                          </div>
+                                        )}
+                                      </div>
+                                    )}
+                                  </td>
+                                </tr>
+                              );
+                            })}
+                          </tbody>
+                        </table>
                       </div>
                     </div>
-                  </>
+
+                    {/* Section 4: Consistency Audit */}
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
+                        4. Auditoría de Consistencia (Asistencia vs. IntReparadas)
+                      </h3>
+                      {totalConflictsCount === 0 ? (
+                        <div className="border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-800">
+                          <strong>Verificación Conforme:</strong> Sin discrepancias entre asistencia y cierres registrados en Excel.
+                        </div>
+                      ) : (
+                        <div className="border border-amber-300 bg-amber-50 p-3 text-xs text-amber-900 space-y-1">
+                          <div className="font-bold">Conflictos detectados ({totalConflictsCount}):</div>
+                          <ul className="list-disc pl-5 space-y-0.5">
+                            {reportRows.flatMap(r =>
+                              r.conflicts.map(c => (
+                                <li key={`${r.operario.id}_${c.dateStr}`}>
+                                  <strong>{r.displayNameAndCode}</strong> — {c.dateStr}: marcado como <em>"{c.reasonName}"</em> con <strong>{c.excelRepairsCount}</strong> cierre(s) en Excel.
+                                </li>
+                              ))
+                            )}
+                          </ul>
+                        </div>
+                      )}
+                    </div>
+
+                    {/* Section 5: Signature Block Preview */}
+                    <div className="grid grid-cols-3 gap-6 pt-8 text-center text-[11px] text-slate-700">
+                      <div className="border-t border-slate-700 pt-1.5">
+                        <div className="font-bold text-slate-900">ELABORADO POR</div>
+                        <div className="text-slate-500 text-[10px]">{wordSettings.preparedBy}</div>
+                      </div>
+                      <div className="border-t border-slate-700 pt-1.5">
+                        <div className="font-bold text-slate-900">REVISADO POR</div>
+                        <div className="text-slate-500 text-[10px]">Supervisión Técnica de Operaciones</div>
+                      </div>
+                      <div className="border-t border-slate-700 pt-1.5">
+                        <div className="font-bold text-slate-900">APROBADO / VISTO BUENO</div>
+                        <div className="text-slate-500 text-[10px]">{wordSettings.recipient}</div>
+                      </div>
+                    </div>
+                  </div>
                 )}
               </div>
             </div>

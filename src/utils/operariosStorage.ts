@@ -4,8 +4,10 @@ import {
   OperariosAttendanceStore,
   OperariosPlanConfig,
   IntReparadasUploadMeta,
+  OperariosWordSettings,
   DEFAULT_ATTENDANCE_REASONS,
-  DEFAULT_PLAN_CONFIG
+  DEFAULT_PLAN_CONFIG,
+  DEFAULT_OPERARIOS_WORD_SETTINGS
 } from '../types/operarios';
 import { getIdbItem, setIdbItem } from './indexedDbStorage';
 
@@ -14,7 +16,8 @@ const KEYS = {
   REASONS: 'noc_operarios_reasons_v1',
   ATTENDANCE: 'noc_operarios_attendance_v1',
   PLAN: 'noc_operarios_plan_v1',
-  REPARADAS_META: 'noc_int_reparadas_meta_v1'
+  REPARADAS_META: 'noc_int_reparadas_meta_v1',
+  WORD_SETTINGS: 'noc_operarios_word_settings_v1'
 };
 
 export function loadOperarios(): Operario[] {
@@ -142,3 +145,27 @@ export function saveIntReparadasUploadMeta(meta: IntReparadasUploadMeta): void {
     // ignore
   }
 }
+
+export function loadOperariosWordSettings(): OperariosWordSettings {
+  try {
+    const raw = localStorage.getItem(KEYS.WORD_SETTINGS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return { ...DEFAULT_OPERARIOS_WORD_SETTINGS, ...parsed };
+      }
+    }
+  } catch {
+    // ignore
+  }
+  return { ...DEFAULT_OPERARIOS_WORD_SETTINGS };
+}
+
+export function saveOperariosWordSettings(settings: OperariosWordSettings): void {
+  try {
+    localStorage.setItem(KEYS.WORD_SETTINGS, JSON.stringify(settings));
+  } catch {
+    // ignore
+  }
+}
+

@@ -118,3 +118,20 @@ export const DEFAULT_PLAN_CONFIG: OperariosPlanConfig = {
   customValue: 10,
   planBasis: 'attendance'
 };
+
+export interface OperariosWordSettings {
+  companyOrDept: string;
+  recipient: string;
+  preparedBy: string;
+  reportTitle: string;
+  observations: string;
+}
+
+export const DEFAULT_OPERARIOS_WORD_SETTINGS: OperariosWordSettings = {
+  companyOrDept: 'GERENCIA DE OPERACIONES · PLANTA EXTERNA Y REPARACIONES',
+  recipient: 'Dirección Operativa / Jefatura de Área y Supervisión',
+  preparedBy: 'Coordinación de Control Operativo NOC',
+  reportTitle: 'INFORME EJECUTIVO DE PRODUCTIVIDAD Y ASISTENCIA DE OPERARIOS',
+  observations: ''
+};
+
