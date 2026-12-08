@@ -8,6 +8,7 @@ interface CopyTableButtonProps {
   title?: string;
   className?: string;
   buttonText?: string;
+  label?: string;
   variant?: 'primary' | 'secondary' | 'dark' | 'outline';
   size?: 'sm' | 'md';
 }
@@ -18,10 +19,12 @@ export const CopyTableButton: React.FC<CopyTableButtonProps> = ({
   title,
   className = '',
   buttonText = 'Copiar Tabla',
+  label,
   variant = 'secondary',
   size = 'sm'
 }) => {
   const [copied, setCopied] = useState(false);
+  const displayText = label || buttonText;
 
   const handleCopy = async () => {
     const success = await copyTableToClipboard(headers, rows, title);
@@ -64,7 +67,7 @@ export const CopyTableButton: React.FC<CopyTableButtonProps> = ({
       ) : (
         <>
           <TableIcon className="w-3.5 h-3.5 opacity-80" />
-          <span>{buttonText}</span>
+          <span>{displayText}</span>
         </>
       )}
     </button>

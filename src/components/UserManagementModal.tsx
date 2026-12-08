@@ -305,11 +305,12 @@ export const UserManagementModal: React.FC<UserManagementModalProps> = ({
               <label className="block text-[11px] font-bold text-slate-700 uppercase mb-2">
                 Permisos de Acceso a Módulos:
               </label>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {[
                   { id: 'report_analysis', label: '1. Análisis de Reporte' },
                   { id: 'ip_analysis', label: '2. Análisis de IP' },
-                  { id: 'repairs_analysis', label: '3. Análisis Reparaciones' }
+                  { id: 'repairs_analysis', label: '3. Análisis Reparaciones' },
+                  { id: 'operarios', label: '4. OPERARIOS' }
                 ].map((mod) => {
                   const isChecked = formPermissions.includes(mod.id as PortalModuleId);
                   return (

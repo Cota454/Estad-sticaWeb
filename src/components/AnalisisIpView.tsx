@@ -120,7 +120,7 @@ import { ZoneManagementModal } from './ZoneManagementModal';
 import { CableClassificationView } from './CableClassificationView';
 import { GoogleDriveBackupView } from './GoogleDriveBackupView';
 import { PrintReportsView } from './PrintReportsView';
-import { CopyTableButton, CopyImageButton } from './CopyButton';
+import { CopyTableButton } from './CopyButton';
 
 /**
  * Calculates delay in days from item raw data or fechaReporte
@@ -3335,7 +3335,7 @@ export const AnalisisIpView: React.FC<AnalisisIpViewProps> = ({
                   <EyeOff className="w-3.5 h-3.5 text-slate-400" />
                   <span>Ocultar Ceros</span>
                 </label>
-                <CopyImageButton elementId="tabla-centrales-container" label="Copiar Imagen" className="bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700" />
+                <CopyTableButton headers={copyCentralesHeaders} rows={copyCentralesRows} label="Copiar Tabla Centrales" />
                 <button
                   type="button"
                   onClick={handleDownloadCentralesMatrixExcel}
@@ -3496,7 +3496,7 @@ export const AnalisisIpView: React.FC<AnalisisIpViewProps> = ({
                   <MapPin className="w-4 h-4" />
                   <span>Gestor y Dashboard de Zonas</span>
                 </button>
-                <CopyImageButton elementId="tabla-zonas-container" label="Copiar Imagen" className="bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700" />
+                <CopyTableButton headers={copyZonasHeaders} rows={copyZonasRows} label="Copiar Tabla Zonas" />
                 <button
                   type="button"
                   onClick={handleDownloadZonasMatrixExcel}
@@ -3785,7 +3785,7 @@ export const AnalisisIpView: React.FC<AnalisisIpViewProps> = ({
                   <span>Afectaciones ({cableAfectaciones.filter(a => a.activo).length})</span>
                 </button>
 
-                <CopyImageButton elementId="tabla-cables-container" label="Copiar Imagen" className="bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700" />
+                <CopyTableButton headers={copyCablesHeaders} rows={copyCablesRows} label="Copiar Tabla" />
                 <button
                   type="button"
                   onClick={handleDownloadCablesMatrixExcel}
@@ -4385,12 +4385,83 @@ export const AnalisisIpView: React.FC<AnalisisIpViewProps> = ({
                 />
               </div>
 
-              {/* Copy Image Button */}
-              <CopyImageButton
-                elementId="tabla-modal-servicios-container"
-                label="Copiar Imagen"
-                className="bg-slate-800 hover:bg-slate-700 text-slate-200 border-slate-700 shrink-0"
-              />
+              {/* Copy Table Button with all columns including auxiliary ones (sin columna N°) */}
+              {(() => {
+                const hasPriorityInModal = displayModalServices.some(s => isPriorityItem(s.servicio, s.asociado));
+                return (
+                  <CopyTableButton
+                    headers={[
+                      'SERVICIO', 'ASOCIADO', 'DUPLICADOS', 'ZONA', 'CENTRAL', 'CABLE P', 'PAR P', 'CABLE S', 'PAR S', 'TERMINAL', 'DIRECCIÓN', 'GRUPO', 'CLASIFICACIÓN RED', 'DEMORA (DÍAS)', 'FECHA', 'AFECTACIONES',
+                      ...(hasPriorityInModal ? ['COMENTARIO PRIORIDAD'] : []),
+                      'TAREA O TRABAJO', 'PROBLEMA',
+                      ...(auxiliaryData?.extraColumnNames || [])
+                    ]}
+                    rows={[
+                      ...displayModalServices.map(s => {
+                        const info = getItemTaskInfo(s);
+                        const matchedZone = findMatchingZoneForItem(s, zones);
+                        const zonaName = matchedZone ? matchedZone.name : 'Sin Zonificar';
+                        const auxRec = getAuxiliaryDataForService(s.servicio, auxiliaryData, s.asociado);
+                        const auxVals = (auxiliaryData?.extraColumnNames || []).map(col => {
+                          const v = auxRec?.[col];
+                          return v !== undefined && v !== '' ? String(v) : '-';
+                        });
+
+                        const dupInfo = crossDuplicatesGlobalMap.get(s.id);
+                        const duplicadoVal = dupInfo && dupInfo.isDuplicate ? dupInfo.duplicateValue : '-';
+
+                        let clasifRed = s.networkTypeLabel || 'Red Rígida';
+                        if (
+                          clasifRed === 'Otra Red / General' ||
+                          clasifRed === 'Otra Red' ||
+                          clasifRed === 'General' ||
+                          clasifRed === '-' ||
+                          clasifRed === 'Sin clasificar'
+                        ) {
+                          clasifRed = 'Red Rígida';
+                        }
+
+                        const isFlex = s.networkType === 'flexible' || (s.networkTypeLabel && s.networkTypeLabel.toLowerCase().includes('flexible'));
+                        const hasCableS = s.cableS && s.cableS.trim() !== '' && s.cableS.trim() !== '-' && s.cableS.trim().toUpperCase() !== 'S/D' && s.cableS.trim().toUpperCase() !== 'SIN CABLE';
+                        const cableSVal = hasCableS ? s.cableS : (isFlex ? (s.flexibleAssignedName || 'Red Flexible') : '-');
+
+                        const isPriority = isPriorityItem(s.servicio, s.asociado);
+                        let afectacionVal = info.afectacion && info.afectacion !== '-' ? info.afectacion : '';
+                        if (isPriority) {
+                          afectacionVal = afectacionVal ? `PRIORIDAD - ${afectacionVal}` : 'PRIORIDAD';
+                        } else if (!afectacionVal) {
+                          afectacionVal = '-';
+                        }
+
+                        return [
+                          s.servicio,
+                          extractAsociadoFromItem(s) || '-',
+                          duplicadoVal,
+                          zonaName,
+                          s.central,
+                          s.cableP || '-',
+                          s.parP || '-',
+                          cableSVal,
+                          s.parS || '-',
+                          info.terminal || '-',
+                          info.direccion || '-',
+                          s.grupo || 'GENERAL',
+                          clasifRed,
+                          `${getDemoraDays(s)} días`,
+                          s.fechaReporte || '-',
+                          afectacionVal,
+                          ...(hasPriorityInModal ? [isPriority ? (getPriorityServiceComment(s.servicio, cableRules.priorityServices, s.asociado) || 'PRIORIDAD') : '-'] : []),
+                          info.taskName || '-',
+                          extractProblemaFromItem(s) || '-',
+                          ...auxVals
+                        ];
+                      }),
+                      ['TOTAL', `${displayModalServices.length} Servicios`, '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', '-', ...(hasPriorityInModal ? ['-'] : []), '-', '-', ...((auxiliaryData?.extraColumnNames || []).map(() => '-'))]
+                    ]}
+                    label="Copiar Servicios"
+                  />
+                );
+              })()}
             </div>
 
             {/* Table Container */}

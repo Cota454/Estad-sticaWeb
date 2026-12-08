@@ -1,0 +1,144 @@
+import {
+  Operario,
+  AttendanceReason,
+  OperariosAttendanceStore,
+  OperariosPlanConfig,
+  IntReparadasUploadMeta,
+  DEFAULT_ATTENDANCE_REASONS,
+  DEFAULT_PLAN_CONFIG
+} from '../types/operarios';
+import { getIdbItem, setIdbItem } from './indexedDbStorage';
+
+const KEYS = {
+  OPERARIOS: 'noc_operarios_list_v1',
+  REASONS: 'noc_operarios_reasons_v1',
+  ATTENDANCE: 'noc_operarios_attendance_v1',
+  PLAN: 'noc_operarios_plan_v1',
+  REPARADAS_META: 'noc_int_reparadas_meta_v1'
+};
+
+export function loadOperarios(): Operario[] {
+  try {
+    const raw = localStorage.getItem(KEYS.OPERARIOS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed)) return parsed;
+    }
+  } catch (e) {
+    console.warn('Error loading operarios:', e);
+  }
+  return [];
+}
+
+export function saveOperarios(list: Operario[]): void {
+  try {
+    localStorage.setItem(KEYS.OPERARIOS, JSON.stringify(list));
+    setIdbItem(KEYS.OPERARIOS, list).catch(() => {});
+  } catch (e) {
+    console.error('Error saving operarios:', e);
+  }
+}
+
+export function loadAttendanceReasons(): AttendanceReason[] {
+  try {
+    const raw = localStorage.getItem(KEYS.REASONS);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        // Ensure the two required default options always exist
+        const hasWorking = parsed.some((r: AttendanceReason) => r.id === 'reason_working');
+        const hasUnjust = parsed.some((r: AttendanceReason) => r.id === 'reason_unjustified');
+        const merged = [...parsed];
+        if (!hasWorking) merged.unshift(DEFAULT_ATTENDANCE_REASONS[0]);
+        if (!hasUnjust) merged.splice(1, 0, DEFAULT_ATTENDANCE_REASONS[1]);
+        return merged;
+      }
+    }
+  } catch (e) {
+    console.warn('Error loading attendance reasons:', e);
+  }
+  return [...DEFAULT_ATTENDANCE_REASONS];
+}
+
+export function saveAttendanceReasons(reasons: AttendanceReason[]): void {
+  try {
+    localStorage.setItem(KEYS.REASONS, JSON.stringify(reasons));
+    setIdbItem(KEYS.REASONS, reasons).catch(() => {});
+  } catch (e) {
+    console.error('Error saving attendance reasons:', e);
+  }
+}
+
+export function loadAttendanceStore(): OperariosAttendanceStore {
+  try {
+    const raw = localStorage.getItem(KEYS.ATTENDANCE);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {
+    console.warn('Error loading attendance store:', e);
+  }
+  return {};
+}
+
+export async function loadAttendanceStoreAsync(): Promise<OperariosAttendanceStore> {
+  try {
+    const fromIdb = await getIdbItem<OperariosAttendanceStore>(KEYS.ATTENDANCE);
+    if (fromIdb && typeof fromIdb === 'object') return fromIdb;
+  } catch {
+    // fallback to localStorage
+  }
+  return loadAttendanceStore();
+}
+
+export function saveAttendanceStore(store: OperariosAttendanceStore): void {
+  try {
+    localStorage.setItem(KEYS.ATTENDANCE, JSON.stringify(store));
+  } catch (e) {
+    console.warn('localStorage attendance save warning:', e);
+  }
+  setIdbItem(KEYS.ATTENDANCE, store).catch(() => {});
+}
+
+export function loadOperariosPlanConfig(): OperariosPlanConfig {
+  try {
+    const raw = localStorage.getItem(KEYS.PLAN);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') {
+        return { ...DEFAULT_PLAN_CONFIG, ...parsed };
+      }
+    }
+  } catch (e) {
+    console.warn('Error loading plan config:', e);
+  }
+  return { ...DEFAULT_PLAN_CONFIG };
+}
+
+export function saveOperariosPlanConfig(config: OperariosPlanConfig): void {
+  try {
+    localStorage.setItem(KEYS.PLAN, JSON.stringify(config));
+    setIdbItem(KEYS.PLAN, config).catch(() => {});
+  } catch (e) {
+    console.error('Error saving plan config:', e);
+  }
+}
+
+export function loadIntReparadasUploadMeta(): IntReparadasUploadMeta | null {
+  try {
+    const raw = localStorage.getItem(KEYS.REPARADAS_META);
+    if (raw) return JSON.parse(raw);
+  } catch {
+    // ignore
+  }
+  return null;
+}
+
+export function saveIntReparadasUploadMeta(meta: IntReparadasUploadMeta): void {
+  try {
+    localStorage.setItem(KEYS.REPARADAS_META, JSON.stringify(meta));
+  } catch {
+    // ignore
+  }
+}

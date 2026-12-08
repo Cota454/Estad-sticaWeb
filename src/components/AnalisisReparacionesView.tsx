@@ -32,6 +32,7 @@ import { downloadJSONBackup } from '../utils/exportUtils';
 import { CopyTableButton } from './CopyButton';
 import { GoogleDriveBackupView } from './GoogleDriveBackupView';
 import { ComparativeTrendsDashboard } from './ComparativeTrendsDashboard';
+import { saveIntReparadasUploadMeta } from '../utils/operariosStorage';
 
 interface AnalisisReparacionesViewProps {
   centrales: Central[];
@@ -236,17 +237,20 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
         return headers.find(h => keywords.some(k => h.toLowerCase().includes(k))) || headers[0] || '';
       };
 
-      // Check if we already have a saved mapping configured
+      // Check if we already have a saved mapping AND its key columns exist in the current file headers
       const activeMapping = columnMapping || mappingForm;
-      const hasSavedMapping = activeMapping && activeMapping.dateCol && activeMapping.centralCol;
+      const hasValidSavedMapping =
+        Boolean(activeMapping && activeMapping.dateCol && activeMapping.centralCol) &&
+        headers.includes(activeMapping.dateCol) &&
+        headers.includes(activeMapping.serviceCol || '');
 
-      const updatedMapping: RepairColumnMapping = hasSavedMapping ? activeMapping : {
-        dateCol: findCol(['fecha', 'date', 'atencion', 'dia']),
+      const updatedMapping: RepairColumnMapping = hasValidSavedMapping ? activeMapping : {
+        dateCol: findCol(['fecha de cierre', 'fecha cierre', 'fechacierre', 'fecha', 'date', 'atencion', 'dia']),
         reportDateCol: findCol(['reporte', 'ingreso', 'solicitud', 'creacion']),
         centralCol: findCol(['central', 'cta', 'nodo', 'sucursal']),
-        serviceCol: findCol(['servicio', 'telefono', 'tel', 'linea', 'abonado', 'numero', 'folio']),
-        ticketCol: findCol(['ticket', 'folio', 'orden', 'codigo', 'id']),
-        technicianCol: findCol(['tecnico', 'brigada', 'contrata', 'personal']),
+        serviceCol: findCol(['telefono', 'teléfono', 'servicio', 'tel', 'linea', 'abonado', 'numero', 'folio']),
+        ticketCol: findCol(['folio', 'ticket', 'orden', 'codigo', 'id']),
+        technicianCol: findCol(['despachador', 'despacho', 'tecnico', 'técnico', 'brigada', 'contrata', 'personal']),
         cableCol: findCol(['cable', 'falla', 'averia', 'incidencia']),
         terminalCol: findCol(['terminal', 'term', 'caja', 'bloque', 'trm', 'regleta', 'dispersion']),
         pairCol: findCol(['par', 'pares', 'par_sec', 'par_prim', 'par_telefonico']),
@@ -259,10 +263,16 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
       };
 
       setMappingForm(updatedMapping);
-      if (!hasSavedMapping) {
+      if (!hasValidSavedMapping) {
         onUpdateColumnMapping(updatedMapping);
       }
       setSelectedColsForCustomTable(headers.slice(0, Math.min(6, headers.length)));
+
+      saveIntReparadasUploadMeta({
+        fileName: file.name,
+        uploadedAt: new Date().toISOString(),
+        totalRows: parsedData.totalRows
+      });
 
       // Automatically process using the active mapping and merge incrementally
       const processed = processRepairRowsWithMapping(

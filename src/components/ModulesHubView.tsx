@@ -304,50 +304,50 @@ export const ModulesHubView: React.FC<ModulesHubViewProps> = ({
             </button>
           </div>
 
-          {/* CARD 4: Cálculo de los Indicadores de Calidad */}
+          {/* CARD 4: OPERARIOS */}
           <div
-            onClick={() => onSelectModule('word_reports')}
-            className="group cursor-pointer bg-slate-900 border-2 border-emerald-500/40 hover:border-emerald-400 rounded-3xl p-6 transition-all duration-300 hover:scale-[1.02] shadow-xl hover:shadow-emerald-500/20 flex flex-col justify-between space-y-6 relative overflow-hidden"
+            onClick={() => onSelectModule('operarios')}
+            className="group cursor-pointer bg-slate-900 border-2 border-sky-500/40 hover:border-sky-400 rounded-3xl p-6 transition-all duration-300 hover:scale-[1.02] shadow-xl hover:shadow-sky-500/20 flex flex-col justify-between space-y-6 relative overflow-hidden"
           >
-            <div className="absolute -top-12 -right-12 w-32 h-32 bg-emerald-500/10 rounded-full blur-2xl group-hover:bg-emerald-500/20 transition-all" />
+            <div className="absolute -top-12 -right-12 w-32 h-32 bg-sky-500/10 rounded-full blur-2xl group-hover:bg-sky-500/20 transition-all" />
 
             <div className="space-y-4 relative z-10">
               <div className="flex items-center justify-between">
-                <div className="p-3.5 bg-emerald-500/10 border border-emerald-500/30 rounded-2xl text-emerald-400 group-hover:scale-110 transition-transform">
-                  <Activity className="w-7 h-7" />
+                <div className="p-3.5 bg-sky-500/10 border border-sky-500/30 rounded-2xl text-sky-400 group-hover:scale-110 transition-transform">
+                  <Users className="w-7 h-7" />
                 </div>
-                <span className="bg-emerald-500/20 text-emerald-300 border border-emerald-500/40 text-[10px] font-black uppercase px-2.5 py-1 rounded-full tracking-wider font-mono">
-                  INDICADORES CALIDAD
+                <span className="bg-sky-500/20 text-sky-300 border border-sky-500/40 text-[10px] font-black uppercase px-2.5 py-1 rounded-full tracking-wider font-mono">
+                  ASISTENCIA Y PLAN
                 </span>
               </div>
 
               <div>
-                <h3 className="text-xl font-black text-white group-hover:text-emerald-300 transition-colors">
-                  4. Cálculo de los Indicadores de Calidad
+                <h3 className="text-xl font-black text-white group-hover:text-sky-300 transition-colors">
+                  4. OPERARIOS
                 </h3>
                 <p className="text-slate-300 text-xs mt-2 leading-relaxed">
-                  Evaluación estadística de telefonía básica con 3 archivos Excel (IntPendientes INICIAL/FINAL e IntReparadas): cálculo de RER, Reporte Inicial, % Reparadas -3d, % Reparadas -1d y Demora Promedio vs Plan.
+                  Control diario de asistencia en almanaque con motivos e íconos exclusivos, configuración de operarios y códigos, plan diario (5–15 u otros) y exportación de resumen a Word cruzado con IntReparadas.
                 </p>
               </div>
 
               <div className="space-y-1.5 pt-2 border-t border-slate-800">
                 <div className="text-[11px] text-slate-400 flex items-center space-x-1.5 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Cálculo de RER, Reporte Inicial y DTR</span>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Almanaque Diario (Domingos y Futuros Bloqueados)</span>
                 </div>
                 <div className="text-[11px] text-slate-400 flex items-center space-x-1.5 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>% Reparadas en 3 Días y 1 Día vs Plan</span>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Operarios, Códigos y Motivos con Ícono Único</span>
                 </div>
                 <div className="text-[11px] text-slate-400 flex items-center space-x-1.5 font-medium">
-                  <CheckCircle2 className="w-3.5 h-3.5 text-emerald-400" />
-                  <span>Gráficos Diarios, Acumulados Mensuales y Metas</span>
+                  <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />
+                  <span>Resumen Word: Despachador, Fecha Cierre y Plan</span>
                 </div>
               </div>
             </div>
 
-            <button className="w-full py-3 px-4 bg-emerald-600 group-hover:bg-emerald-500 text-white font-black text-xs uppercase tracking-wider rounded-xl transition-all flex items-center justify-center space-x-2 shadow-lg shadow-emerald-600/20 cursor-pointer">
-              <span>Ingresar a Indicadores de Calidad</span>
+            <button className="w-full py-3 px-4 bg-sky-600 group-hover:bg-sky-500 text-white font-black text-xs uppercase tracking-wider rounded-xl transition-all flex items-center justify-center space-x-2 shadow-lg shadow-sky-600/20 cursor-pointer">
+              <span>Ingresar a OPERARIOS</span>
               <ArrowRight className="w-4 h-4 group-hover:translate-x-1 transition-transform" />
             </button>
           </div>

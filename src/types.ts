@@ -209,7 +209,7 @@ export interface SystemDataBackup {
   qualityDailyRecords?: QualityDailyRecord[];
 }
 
-export type PortalModuleId = 'report_analysis' | 'ip_analysis' | 'repairs_analysis' | 'word_reports';
+export type PortalModuleId = 'report_analysis' | 'ip_analysis' | 'repairs_analysis' | 'operarios';
 
 export type WordReportSectionKey =
   | 'sec1_tech'

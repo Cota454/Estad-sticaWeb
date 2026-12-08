@@ -10,7 +10,7 @@ export const DEFAULT_ADMIN_USER: PortalUser = {
   password: 'Rafael1974**',
   name: 'Administrador General',
   role: 'admin',
-  permissions: ['report_analysis', 'ip_analysis', 'repairs_analysis'],
+  permissions: ['report_analysis', 'ip_analysis', 'repairs_analysis', 'operarios'],
   active: true,
   createdAt: '2026-08-01T00:00:00.000Z'
 };

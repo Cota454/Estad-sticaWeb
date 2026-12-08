@@ -53,7 +53,7 @@ import { WelcomeLandingView } from './components/WelcomeLandingView';
 import { ModulesHubView } from './components/ModulesHubView';
 import { AnalisisIpView } from './components/AnalisisIpView';
 import { AnalisisReparacionesView } from './components/AnalisisReparacionesView';
-import { IndicadoresCalidadView } from './components/IndicadoresCalidadView';
+import { OperariosView } from './components/OperariosView';
 import { ComparativaMultiPeriodoView } from './components/ComparativaMultiPeriodoView';
 import { PortalUser, PortalModuleId } from './types';
 import { getActivePortalSession, clearActivePortalSession } from './utils/authService';
@@ -451,7 +451,7 @@ export default function App() {
     username: 'Admin',
     name: currentUser.name || 'Administrador General',
     role: currentUser.role === 'admin' ? 'admin' : 'operator',
-    permissions: ['report_analysis', 'ip_analysis', 'repairs_analysis'],
+    permissions: ['report_analysis', 'ip_analysis', 'repairs_analysis', 'operarios'],
     active: true,
     createdAt: ''
   };
@@ -578,11 +578,12 @@ export default function App() {
     );
   }
 
-  // 4. Cálculo de los Indicadores de Calidad Module View
-  if (activeModule === 'word_reports') {
+  // 4. OPERARIOS Module View
+  if (activeModule === 'operarios') {
     return (
-      <IndicadoresCalidadView
+      <OperariosView
         onBackToHub={() => setActiveModule('hub')}
+        repairRecords={repairRecords}
       />
     );
   }
