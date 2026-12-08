@@ -195,3 +195,21 @@ export async function saveWordHtmlDoc(
     extension: '.doc'
   });
 }
+
+/**
+ * Saves a PDF document (.pdf) using showSaveFilePicker with date and time in filename
+ */
+export async function savePdfDocument(
+  blob: Blob,
+  baseFilename: string
+): Promise<boolean> {
+  const filename = appendDateTimeToFilename(baseFilename, 'pdf');
+  return await saveFileWithPickerOrFallback({
+    blob,
+    suggestedName: filename,
+    fileTypeDescription: 'Documento PDF (*.pdf)',
+    mimeType: 'application/pdf',
+    extension: '.pdf'
+  });
+}
+

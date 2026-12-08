@@ -8,8 +8,18 @@ import {
   OperarioJustificationDetail,
   OperarioConflictItem,
   OperariosWordSettings,
-  DEFAULT_OPERARIOS_WORD_SETTINGS
+  DEFAULT_OPERARIOS_WORD_SETTINGS,
+  CentralGrupoRow,
+  CentralGrupoReportData,
+  CentralDemoraAfectacionColumn,
+  CentralDemoraAfectacionRow,
+  CentralDemoraAfectacionReportData
 } from '../types/operarios';
+import {
+  loadCableAfectaciones,
+  loadCablePendingTasks,
+  isReportDateWithinRange
+} from './ipCablesStorage';
 
 export interface CalendarDayInfo {
   dayNum: number;
@@ -172,8 +182,21 @@ export function parseFechaCierreToDay(rawVal: any): string | null {
 export interface ExtractedIntReparadasRow {
   despachadorCode: string;
   fechaCierreDay: string; // YYYY-MM-DD
+  fechaReporteDay: string | null; // YYYY-MM-DD
   telefonoOrServicio: string;
+  central: string;
+  grupo: string;
+  demoraEnDias: number | null;
   recordId: string;
+}
+
+function parseDemoraNumber(rawVal: string): number | null {
+  if (!rawVal) return null;
+  const cleaned = rawVal.replace(',', '.').trim();
+  const match = cleaned.match(/-?\d+(\.\d+)?/);
+  if (!match) return null;
+  const n = parseFloat(match[0]);
+  return isNaN(n) ? null : n;
 }
 
 /**
@@ -199,7 +222,7 @@ export function extractIntReparadasRows(repairRecords: RepairRecord[]): {
   sourceRecords.forEach(r => {
     const raw = r.rawRowData;
 
-    // 1. Despachador (exact value trimmed)
+    // 1. Despachador (exact value trimmed; may be empty for general central totals)
     let despachador = getFieldFromRaw(raw, [
       'despachador',
       'despacho',
@@ -237,13 +260,71 @@ export function extractIntReparadasRows(repairRecords: RepairRecord[]): {
       telOrServ = r.serviceNumber.trim();
     }
 
-    if (!despachador || !telOrServ) return;
+    if (!telOrServ) return;
+
+    // 4. Central Telefónica
+    let central = getFieldFromRaw(raw, [
+      'centraltelefonica',
+      'central',
+      'cta',
+      'nodo',
+      'sucursal',
+      'zona'
+    ]);
+    if (!central && r.centralName && r.centralName !== 'Central General') {
+      central = r.centralName.trim();
+    }
+    if (!central) central = 'Sin Central';
+
+    // 5. Grupo
+    let grupo = getFieldFromRaw(raw, [
+      'grupo',
+      'grupodetrabajo',
+      'estado',
+      'departamento',
+      'area'
+    ]);
+    if (!grupo && r.grupo) {
+      grupo = r.grupo.trim();
+    }
+    if (!grupo) grupo = 'Sin Grupo';
+
+    // 6. Fecha de Reporte & Demora en Días
+    const rawFechaReporte = getFieldFromRaw(raw, [
+      'fechadereporte',
+      'fechareporte',
+      'freporte',
+      'fechaingreso',
+      'fechasolicitud',
+      'reporte'
+    ]);
+    const fechaReporteDay = parseFechaCierreToDay(rawFechaReporte) || parseFechaCierreToDay(r.reportDate);
+
+    const rawDemora = getFieldFromRaw(raw, [
+      'demoraendias',
+      'demoradias',
+      'diasdemora',
+      'demoradia',
+      'demora'
+    ]);
+    let demoraEnDias = parseDemoraNumber(rawDemora);
+    if (demoraEnDias === null && fechaReporteDay) {
+      const cierreMs = new Date(`${parsedDay}T00:00:00Z`).getTime();
+      const repMs = new Date(`${fechaReporteDay}T00:00:00Z`).getTime();
+      if (!isNaN(cierreMs) && !isNaN(repMs)) {
+        demoraEnDias = Math.max(0, Math.round((cierreMs - repMs) / 86400000));
+      }
+    }
 
     monthSet.add(parsedDay.slice(0, 7));
     extracted.push({
       despachadorCode: despachador.trim(),
       fechaCierreDay: parsedDay,
+      fechaReporteDay,
       telefonoOrServicio: telOrServ.trim(),
+      central: central.trim(),
+      grupo: grupo.trim(),
+      demoraEnDias,
       recordId: r.id
     });
   });
@@ -253,6 +334,209 @@ export function extractIntReparadasRows(repairRecords: RepairRecord[]): {
     rows: extracted,
     monthsAvailable,
     hasUploadedExcelRows
+  };
+}
+
+/**
+ * Builds pivot table: Central Telefónica (rows) × Grupo (columns) + Total General (Teléfono/Servicio count).
+ */
+export function computeCentralGrupoReport(monthIntRows: ExtractedIntReparadasRow[]): CentralGrupoReportData {
+  const groupSet = new Set<string>();
+  const centralMap = new Map<string, Map<string, number>>();
+
+  monthIntRows.forEach(r => {
+    const central = r.central || 'Sin Central';
+    const grupo = r.grupo || 'Sin Grupo';
+    groupSet.add(grupo);
+    if (!centralMap.has(central)) {
+      centralMap.set(central, new Map<string, number>());
+    }
+    const gMap = centralMap.get(central)!;
+    gMap.set(grupo, (gMap.get(grupo) || 0) + 1);
+  });
+
+  const groups = Array.from(groupSet).sort((a, b) => {
+    if (a === 'Sin Grupo') return 1;
+    if (b === 'Sin Grupo') return -1;
+    return a.localeCompare(b, 'es');
+  });
+
+  const centrals = Array.from(centralMap.keys()).sort((a, b) => {
+    if (a === 'Sin Central') return 1;
+    if (b === 'Sin Central') return -1;
+    return a.localeCompare(b, 'es');
+  });
+
+  const totalsByGroup: Record<string, number> = {};
+  groups.forEach(g => {
+    totalsByGroup[g] = 0;
+  });
+
+  let grandTotal = 0;
+  const rows: CentralGrupoRow[] = centrals.map(central => {
+    const gMap = centralMap.get(central)!;
+    const countsByGroup: Record<string, number> = {};
+    let rowTotal = 0;
+    groups.forEach(g => {
+      const cnt = gMap.get(g) || 0;
+      countsByGroup[g] = cnt;
+      totalsByGroup[g] += cnt;
+      rowTotal += cnt;
+    });
+    grandTotal += rowTotal;
+    return {
+      central,
+      countsByGroup,
+      totalGeneral: rowTotal
+    };
+  });
+
+  return {
+    groups,
+    rows,
+    totalsByGroup,
+    grandTotal
+  };
+}
+
+/**
+ * Builds table: Central Telefónica (rows) × [1 día (<2), 3 días (<4), +3 días (>3), Afectaciones from Module 2] + Total General.
+ */
+export function computeCentralDemoraAfectacionReport(
+  monthIntRows: ExtractedIntReparadasRow[]
+): CentralDemoraAfectacionReportData {
+  // Collect all active AFECTACIONES rules from Module 2 (grouped by motivo, using exact dropdown label "Motivo: <motivo>")
+  const cableAfectaciones = loadCableAfectaciones().filter(a => a.activo !== false && Boolean(a.motivo?.trim()));
+  const cableTasks = loadCablePendingTasks().filter(t => t.hasAfectacion && Boolean(t.afectacionMotivo?.trim()));
+
+  interface DateIntervalRule {
+    fechaInicio?: string;
+    fechaFin?: string;
+  }
+
+  const motivoRulesMap = new Map<string, DateIntervalRule[]>();
+  cableAfectaciones.forEach(a => {
+    const m = a.motivo.trim();
+    if (!a.fechaInicio && !a.fechaFin) return;
+    if (!motivoRulesMap.has(m)) motivoRulesMap.set(m, []);
+    motivoRulesMap.get(m)!.push({ fechaInicio: a.fechaInicio, fechaFin: a.fechaFin });
+  });
+  cableTasks.forEach(t => {
+    const m = (t.afectacionMotivo || '').trim();
+    if (!m || (!t.afectacionFechaInicio && !t.afectacionFechaFin)) return;
+    if (!motivoRulesMap.has(m)) motivoRulesMap.set(m, []);
+    motivoRulesMap.get(m)!.push({ fechaInicio: t.afectacionFechaInicio, fechaFin: t.afectacionFechaFin });
+  });
+
+  const sortedMotivos = Array.from(motivoRulesMap.keys()).sort((a, b) => a.localeCompare(b, 'es'));
+  const afectacionCols: CentralDemoraAfectacionColumn[] = sortedMotivos.map((motivo, idx) => {
+    const firstRule = motivoRulesMap.get(motivo)![0];
+    return {
+      id: `af_${idx}_${motivo.toLowerCase().replace(/[^a-z0-9]+/g, '_')}`,
+      label: `Motivo: ${motivo}`,
+      motivo,
+      fechaInicio: firstRule?.fechaInicio,
+      fechaFin: firstRule?.fechaFin
+    };
+  });
+
+  const centralBuckets = new Map<
+    string,
+    {
+      delay1Dia: number;
+      delay3Dias: number;
+      delayMas3Dias: number;
+      afectacionesCounts: Record<string, number>;
+    }
+  >();
+
+  monthIntRows.forEach(r => {
+    const central = r.central || 'Sin Central';
+    if (!centralBuckets.has(central)) {
+      const afInit: Record<string, number> = {};
+      afectacionCols.forEach(c => {
+        afInit[c.id] = 0;
+      });
+      centralBuckets.set(central, {
+        delay1Dia: 0,
+        delay3Dias: 0,
+        delayMas3Dias: 0,
+        afectacionesCounts: afInit
+      });
+    }
+    const bucket = centralBuckets.get(central)!;
+
+    // Demora en Días buckets: 1 día (< 2), 3 días (2..3, i.e. < 4 without overlapping > 3), +3 días (> 3)
+    if (r.demoraEnDias !== null) {
+      if (r.demoraEnDias < 2) {
+        bucket.delay1Dia++;
+      } else if (r.demoraEnDias <= 3) {
+        bucket.delay3Dias++;
+      } else {
+        bucket.delayMas3Dias++;
+      }
+    }
+
+    // Match repairs whose Fecha de Cierre falls within each Module 2 AFECTACIONES date interval
+    afectacionCols.forEach(col => {
+      const rules = motivoRulesMap.get(col.motivo) || [];
+      const matchesAnyInterval = rules.some(rule =>
+        isReportDateWithinRange(r.fechaCierreDay, rule.fechaInicio, rule.fechaFin)
+      );
+      if (matchesAnyInterval) {
+        bucket.afectacionesCounts[col.id] = (bucket.afectacionesCounts[col.id] || 0) + 1;
+      }
+    });
+  });
+
+  const centrals = Array.from(centralBuckets.keys()).sort((a, b) => {
+    if (a === 'Sin Central') return 1;
+    if (b === 'Sin Central') return -1;
+    return a.localeCompare(b, 'es');
+  });
+
+  let totalDelay1Dia = 0;
+  let totalDelay3Dias = 0;
+  let totalDelayMas3Dias = 0;
+  const totalsByAfectacion: Record<string, number> = {};
+  afectacionCols.forEach(c => {
+    totalsByAfectacion[c.id] = 0;
+  });
+  let grandTotal = 0;
+
+  const rows: CentralDemoraAfectacionRow[] = centrals.map(central => {
+    const b = centralBuckets.get(central)!;
+    let afSum = 0;
+    afectacionCols.forEach(c => {
+      const val = b.afectacionesCounts[c.id] || 0;
+      totalsByAfectacion[c.id] += val;
+      afSum += val;
+    });
+
+    const rowTotal = b.delay1Dia + b.delay3Dias + b.delayMas3Dias + afSum;
+    totalDelay1Dia += b.delay1Dia;
+    totalDelay3Dias += b.delay3Dias;
+    totalDelayMas3Dias += b.delayMas3Dias;
+    grandTotal += rowTotal;
+
+    return {
+      central,
+      delay1Dia: b.delay1Dia,
+      delay3Dias: b.delay3Dias,
+      delayMas3Dias: b.delayMas3Dias,
+      afectacionesCounts: b.afectacionesCounts,
+      totalGeneral: rowTotal
+    };
+  });
+
+  return {
+    afectacionCols,
+    rows,
+    totalDelay1Dia,
+    totalDelay3Dias,
+    totalDelayMas3Dias,
+    totalsByAfectacion,
+    grandTotal
   };
 }
 
@@ -273,6 +557,8 @@ export function computeOperariosReport(params: {
   excelRowsInMonth: number;
   monthsAvailable: string[];
   dailyPlan: number;
+  centralGrupoData: CentralGrupoReportData;
+  centralDemoraAfectacionData: CentralDemoraAfectacionReportData;
 } {
   const { operarios, reasons, attendanceStore, monthKey, planConfig, repairRecords } = params;
   const calendarDays = buildMonthCalendarDays(monthKey);
@@ -283,10 +569,13 @@ export function computeOperariosReport(params: {
   const monthAtt = attendanceStore[monthKey] || {};
   const reasonMap = new Map<string, AttendanceReason>(reasons.map(r => [r.id, r]));
 
+  const centralGrupoData = computeCentralGrupoReport(monthIntRows);
+  const centralDemoraAfectacionData = computeCentralDemoraAfectacionReport(monthIntRows);
+
   const reportRows: OperarioWordReportRow[] = operarios.map(op => {
     const codeTrimmed = op.code.trim();
     // Exact match against Despachador column
-    const opExcelRows = monthIntRows.filter(r => r.despachadorCode === codeTrimmed);
+    const opExcelRows = codeTrimmed ? monthIntRows.filter(r => r.despachadorCode === codeTrimmed) : [];
 
     // Count unique days worked from Fecha de Cierre + repairs per day
     const excelDayCountMap = new Map<string, number>();
@@ -382,7 +671,9 @@ export function computeOperariosReport(params: {
     hasUploadedExcelRows,
     excelRowsInMonth: monthIntRows.length,
     monthsAvailable,
-    dailyPlan
+    dailyPlan,
+    centralGrupoData,
+    centralDemoraAfectacionData
   };
 }
 

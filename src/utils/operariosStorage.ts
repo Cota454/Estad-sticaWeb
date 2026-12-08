@@ -7,7 +7,8 @@ import {
   OperariosWordSettings,
   DEFAULT_ATTENDANCE_REASONS,
   DEFAULT_PLAN_CONFIG,
-  DEFAULT_OPERARIOS_WORD_SETTINGS
+  DEFAULT_OPERARIOS_WORD_SETTINGS,
+  DEFAULT_OPERARIOS_PDF_SECTIONS
 } from '../types/operarios';
 import { getIdbItem, setIdbItem } from './indexedDbStorage';
 
@@ -152,13 +153,39 @@ export function loadOperariosWordSettings(): OperariosWordSettings {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (parsed && typeof parsed === 'object') {
-        return { ...DEFAULT_OPERARIOS_WORD_SETTINGS, ...parsed };
+        const mergedSections = {
+          ...DEFAULT_OPERARIOS_PDF_SECTIONS,
+          ...(parsed.pdfSections || {})
+        };
+        // Enforce mandatory rule: comments cannot be enabled if their parent table is disabled
+        if (!mergedSections.showKpiSummary) mergedSections.showKpiComments = false;
+        if (!mergedSections.showProductivityTable) mergedSections.showProductivityComments = false;
+        if (!mergedSections.showAttendanceTable) mergedSections.showAttendanceComments = false;
+        if (!mergedSections.showAuditSection) mergedSections.showAuditComments = false;
+        if (!mergedSections.showCentralGrupoTable) mergedSections.showCentralGrupoComments = false;
+        if (!mergedSections.showDemoraAfectacionesTable) mergedSections.showDemoraAfectacionesComments = false;
+
+        const upgradedCompany =
+          !parsed.companyOrDept ||
+          parsed.companyOrDept === 'GERENCIA DE OPERACIONES · PLANTA EXTERNA Y REPARACIONES'
+            ? DEFAULT_OPERARIOS_WORD_SETTINGS.companyOrDept
+            : parsed.companyOrDept;
+
+        return {
+          ...DEFAULT_OPERARIOS_WORD_SETTINGS,
+          ...parsed,
+          companyOrDept: upgradedCompany,
+          pdfSections: mergedSections
+        };
       }
     }
   } catch {
     // ignore
   }
-  return { ...DEFAULT_OPERARIOS_WORD_SETTINGS };
+  return {
+    ...DEFAULT_OPERARIOS_WORD_SETTINGS,
+    pdfSections: { ...DEFAULT_OPERARIOS_PDF_SECTIONS }
+  };
 }
 
 export function saveOperariosWordSettings(settings: OperariosWordSettings): void {

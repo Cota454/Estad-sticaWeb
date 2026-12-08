@@ -326,7 +326,7 @@ export const ModulesHubView: React.FC<ModulesHubViewProps> = ({
                   4. OPERARIOS
                 </h3>
                 <p className="text-slate-300 text-xs mt-2 leading-relaxed">
-                  Control diario de asistencia en almanaque con motivos e íconos exclusivos, configuración de operarios y códigos, plan diario (5–15 u otros) y exportación de resumen a Word cruzado con IntReparadas.
+                  Control diario de asistencia en almanaque con motivos e íconos exclusivos, configuración de operarios y códigos, plan diario (5–15 u otros) y exportación de informe ejecutivo en PDF cruzado con IntReparadas.
                 </p>
               </div>
 
@@ -341,7 +341,7 @@ export const ModulesHubView: React.FC<ModulesHubViewProps> = ({
                 </div>
                 <div className="text-[11px] text-slate-400 flex items-center space-x-1.5 font-medium">
                   <CheckCircle2 className="w-3.5 h-3.5 text-sky-400" />
-                  <span>Resumen Word: Despachador, Fecha Cierre y Plan</span>
+                  <span>Informe PDF: Despachador, Fecha Cierre y Plan</span>
                 </div>
               </div>
             </div>

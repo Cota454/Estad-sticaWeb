@@ -119,19 +119,96 @@ export const DEFAULT_PLAN_CONFIG: OperariosPlanConfig = {
   planBasis: 'attendance'
 };
 
+export interface OperariosPdfSectionsConfig {
+  showKpiSummary: boolean;
+  showKpiComments: boolean;
+  showProductivityTable: boolean;
+  showProductivityComments: boolean;
+  showAttendanceTable: boolean;
+  showAttendanceComments: boolean;
+  showAuditSection: boolean;
+  showAuditComments: boolean;
+  showConclusionsSection: boolean;
+  showCentralGrupoTable: boolean;
+  showCentralGrupoComments: boolean;
+  showDemoraAfectacionesTable: boolean;
+  showDemoraAfectacionesComments: boolean;
+}
+
+export const DEFAULT_OPERARIOS_PDF_SECTIONS: OperariosPdfSectionsConfig = {
+  showKpiSummary: true,
+  showKpiComments: true,
+  showProductivityTable: true,
+  showProductivityComments: true,
+  showAttendanceTable: true,
+  showAttendanceComments: true,
+  showAuditSection: true,
+  showAuditComments: true,
+  showConclusionsSection: true,
+  showCentralGrupoTable: true,
+  showCentralGrupoComments: true,
+  showDemoraAfectacionesTable: true,
+  showDemoraAfectacionesComments: true
+};
+
 export interface OperariosWordSettings {
   companyOrDept: string;
   recipient: string;
   preparedBy: string;
+  excelSourceOverride: string;
   reportTitle: string;
   observations: string;
+  pdfSections: OperariosPdfSectionsConfig;
 }
 
 export const DEFAULT_OPERARIOS_WORD_SETTINGS: OperariosWordSettings = {
-  companyOrDept: 'GERENCIA DE OPERACIONES · PLANTA EXTERNA Y REPARACIONES',
+  companyOrDept: 'Centro de Telecomunicaciones CTA SE',
   recipient: 'Dirección Operativa / Jefatura de Área y Supervisión',
   preparedBy: 'Coordinación de Control Operativo NOC',
+  excelSourceOverride: '',
   reportTitle: 'INFORME EJECUTIVO DE PRODUCTIVIDAD Y ASISTENCIA DE OPERARIOS',
-  observations: ''
+  observations: '',
+  pdfSections: { ...DEFAULT_OPERARIOS_PDF_SECTIONS }
 };
+
+export interface CentralGrupoRow {
+  central: string;
+  countsByGroup: Record<string, number>;
+  totalGeneral: number;
+}
+
+export interface CentralGrupoReportData {
+  groups: string[];
+  rows: CentralGrupoRow[];
+  totalsByGroup: Record<string, number>;
+  grandTotal: number;
+}
+
+export interface CentralDemoraAfectacionColumn {
+  id: string;
+  label: string; // e.g., 'Motivo: Huracán'
+  motivo: string;
+  fechaInicio?: string;
+  fechaFin?: string;
+}
+
+export interface CentralDemoraAfectacionRow {
+  central: string;
+  delay1Dia: number;     // Demora < 2
+  delay3Dias: number;    // 2 <= Demora < 4
+  delayMas3Dias: number; // Demora > 3
+  afectacionesCounts: Record<string, number>; // keyed by col.id
+  totalGeneral: number;  // sum of row cells
+}
+
+export interface CentralDemoraAfectacionReportData {
+  afectacionCols: CentralDemoraAfectacionColumn[];
+  rows: CentralDemoraAfectacionRow[];
+  totalDelay1Dia: number;
+  totalDelay3Dias: number;
+  totalDelayMas3Dias: number;
+  totalsByAfectacion: Record<string, number>;
+  grandTotal: number;
+}
+
 

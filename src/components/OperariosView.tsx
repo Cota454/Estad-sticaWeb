@@ -47,7 +47,9 @@ import {
   OperariosAttendanceStore,
   OperariosPlanConfig,
   OperariosWordSettings,
-  DEFAULT_OPERARIOS_WORD_SETTINGS
+  OperariosPdfSectionsConfig,
+  DEFAULT_OPERARIOS_WORD_SETTINGS,
+  DEFAULT_OPERARIOS_PDF_SECTIONS
 } from '../types/operarios';
 import {
   loadOperarios,
@@ -66,11 +68,11 @@ import {
 import {
   getLocalPcTodayStr,
   computeOperariosReport,
-  buildOperariosWordHtml,
   extractIntReparadasRows,
   MONTH_NAMES_FULL_ES
 } from '../utils/operariosAnalyzer';
-import { saveWordHtmlDoc } from '../utils/fileDownloadHelper';
+import { buildOperariosPdfBlob } from '../utils/operariosPdfGenerator';
+import { savePdfDocument } from '../utils/fileDownloadHelper';
 
 interface OperariosViewProps {
   onBackToHub: () => void;
@@ -167,6 +169,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
   const pcCurrentMonthKey = pcTodayStr.slice(0, 7);
 
   const [activeTab, setActiveTab] = useState<'asistencia' | 'configuracion'>('asistencia');
+  const [configSubTab, setConfigSubTab] = useState<'operarios_motivos' | 'informe_pdf'>('operarios_motivos');
   const [selectedMonth, setSelectedMonth] = useState<string>(pcCurrentMonthKey);
 
   // Persisted states
@@ -218,7 +221,9 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
     hasUploadedExcelRows,
     excelRowsInMonth,
     monthsAvailable,
-    dailyPlan
+    dailyPlan,
+    centralGrupoData,
+    centralDemoraAfectacionData
   } = useMemo(() => {
     return computeOperariosReport({
       operarios,
@@ -354,24 +359,47 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
     });
   };
 
-  // --- Word Export handler ---
-  const handleExportWord = async () => {
-    if (operarios.length === 0) {
-      showToast('error', 'Debe crear al menos un operario en Configuración antes de exportar el Word.');
+  const updatePdfSections = (patch: Partial<OperariosPdfSectionsConfig>) => {
+    setWordSettings(prev => {
+      const mergedSections: OperariosPdfSectionsConfig = {
+        ...DEFAULT_OPERARIOS_PDF_SECTIONS,
+        ...(prev.pdfSections || {}),
+        ...patch
+      };
+      // Mandatory constraint: comments cannot stay enabled if their parent table is disabled
+      if (!mergedSections.showKpiSummary) mergedSections.showKpiComments = false;
+      if (!mergedSections.showProductivityTable) mergedSections.showProductivityComments = false;
+      if (!mergedSections.showAttendanceTable) mergedSections.showAttendanceComments = false;
+      if (!mergedSections.showAuditSection) mergedSections.showAuditComments = false;
+      if (!mergedSections.showCentralGrupoTable) mergedSections.showCentralGrupoComments = false;
+      if (!mergedSections.showDemoraAfectacionesTable) mergedSections.showDemoraAfectacionesComments = false;
+
+      const next: OperariosWordSettings = { ...prev, pdfSections: mergedSections };
+      saveOperariosWordSettings(next);
+      return next;
+    });
+  };
+
+  // --- PDF Export handler ---
+  const handleExportPdf = async () => {
+    if (operarios.length === 0 && !hasUploadedExcelRows) {
+      showToast('error', 'Debe crear al menos un operario o cargar IntReparadas antes de exportar el PDF.');
       return;
     }
-    const html = buildOperariosWordHtml({
+    const blob = buildOperariosPdfBlob({
       reportRows,
       monthKey: selectedMonth,
       dailyPlan,
       planBasis: planConfig.planBasis,
       excelRowsInMonth,
       excelFileName: uploadMeta?.fileName,
-      wordSettings
+      wordSettings,
+      centralGrupoData,
+      centralDemoraAfectacionData
     });
-    const ok = await saveWordHtmlDoc(html, `Informe_Oficial_Operarios_${selectedMonth}`);
+    const ok = await savePdfDocument(blob, `Informe_Oficial_Operarios_${selectedMonth}`);
     if (ok) {
-      showToast('success', 'Informe ejecutivo de Word generado y descargado correctamente.');
+      showToast('success', 'Informe ejecutivo en PDF generado y descargado correctamente.');
     }
   };
 
@@ -657,13 +685,13 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
               <span>Vista Previa Resumen</span>
             </button>
 
-            {/* Export Word Button */}
+            {/* Export PDF Button */}
             <button
-              onClick={handleExportWord}
+              onClick={handleExportPdf}
               className="flex items-center gap-1.5 px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
             >
               <Download className="w-4 h-4" />
-              <span>Exportar a Word (.doc)</span>
+              <span>Exportar a PDF (.pdf)</span>
             </button>
           </div>
         </header>
@@ -1052,10 +1080,39 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
 
         {/* TAB 2: CONFIGURACIÓN */}
         {activeTab === 'configuracion' && (
-          <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+          <div className="space-y-4">
+            {/* Configuration Sub-tabs */}
+            <div className="flex flex-wrap items-center gap-2">
+              <button
+                onClick={() => setConfigSubTab('operarios_motivos')}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  configSubTab === 'operarios_motivos'
+                    ? 'bg-slate-800 border-sky-500/60 text-sky-300'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <Users className="w-3.5 h-3.5" />
+                <span>Operarios y Motivos</span>
+              </button>
 
-            {/* Panel A: Operarios Management (5 cols) */}
-            <section className="xl:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
+              <button
+                onClick={() => setConfigSubTab('informe_pdf')}
+                className={`flex items-center gap-2 px-3.5 py-2 rounded-xl text-xs font-bold border transition-colors whitespace-nowrap shrink-0 cursor-pointer ${
+                  configSubTab === 'informe_pdf'
+                    ? 'bg-slate-800 border-sky-500/60 text-sky-300'
+                    : 'bg-slate-900 border-slate-800 text-slate-400 hover:text-slate-200'
+                }`}
+              >
+                <FileText className="w-3.5 h-3.5" />
+                <span>Informe PDF (Membrete y Secciones)</span>
+              </button>
+            </div>
+
+            {configSubTab === 'operarios_motivos' && (
+              <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+
+                {/* Panel A: Operarios Management (5 cols) */}
+                <section className="xl:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-5">
               <div>
                 <h2 className="text-base font-bold text-white flex items-center gap-2">
                   <Users className="w-4 h-4 text-sky-400" />
@@ -1362,6 +1419,307 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
               </div>
             </section>
           </div>
+            )}
+
+            {/* SUB-TAB 2: INFORME PDF (MEMBRETE Y VISIBILIDAD DE TABLAS/COMENTARIOS) */}
+            {configSubTab === 'informe_pdf' && (() => {
+              const pdfSec = {
+                ...DEFAULT_OPERARIOS_PDF_SECTIONS,
+                ...(wordSettings.pdfSections || {})
+              };
+              const pdfSectionItems: {
+                id: string;
+                title: string;
+                desc: string;
+                tableKey: keyof OperariosPdfSectionsConfig;
+                commentKey: keyof OperariosPdfSectionsConfig | null;
+              }[] = [
+                {
+                  id: 'kpi',
+                  title: 'Resumen Ejecutivo e Indicadores Globales',
+                  desc: 'Tarjetas KPI del período y síntesis gerencial debajo.',
+                  tableKey: 'showKpiSummary',
+                  commentKey: 'showKpiComments'
+                },
+                {
+                  id: 'prod',
+                  title: 'Cuadro de Productividad y Cumplimiento por Operario',
+                  desc: 'Tabla Nombre + Código, Días Trabajado, Rep. Efectivas, Total Plan y Diferencia.',
+                  tableKey: 'showProductivityTable',
+                  commentKey: 'showProductivityComments'
+                },
+                {
+                  id: 'att',
+                  title: 'Resumen de Días Justificados y Ausencias Injustificadas',
+                  desc: 'Desglose por operario de motivos justificados y ausencias injustificadas.',
+                  tableKey: 'showAttendanceTable',
+                  commentKey: 'showAttendanceComments'
+                },
+                {
+                  id: 'aud',
+                  title: 'Auditoría de Consistencia (Asistencia vs. IntReparadas)',
+                  desc: 'Verificación de conflictos entre asistencia registrada y cierres en Excel.',
+                  tableKey: 'showAuditSection',
+                  commentKey: 'showAuditComments'
+                },
+                {
+                  id: 'concl',
+                  title: 'Conclusiones Operativas del Período',
+                  desc: 'Puntos clave de productividad, disciplina y observaciones de coordinación.',
+                  tableKey: 'showConclusionsSection',
+                  commentKey: null
+                },
+                {
+                  id: 'cg',
+                  title: 'Reparaciones por Central Telefónica (Central × Grupo)',
+                  desc: 'Tabla cruzada de Central Telefónica contra Grupo con Total General de Teléfonos/Servicios.',
+                  tableKey: 'showCentralGrupoTable',
+                  commentKey: 'showCentralGrupoComments'
+                },
+                {
+                  id: 'da',
+                  title: 'Reparaciones por Demora en Días y Afectaciones',
+                  desc: 'Tabla por Central Telefónica con 1 día (<2), 3 días (<4), +3 días (>3) y Afectaciones del Módulo 2.',
+                  tableKey: 'showDemoraAfectacionesTable',
+                  commentKey: 'showDemoraAfectacionesComments'
+                }
+              ];
+
+              return (
+                <div className="grid grid-cols-1 xl:grid-cols-12 gap-5">
+                  {/* Left: Editable Header & Left Column Metadata */}
+                  <section className="xl:col-span-5 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+                    <div className="flex items-start justify-between gap-2">
+                      <div>
+                        <h2 className="text-base font-bold text-white flex items-center gap-2">
+                          <FileText className="w-4 h-4 text-sky-400" />
+                          <span>Encabezado y Datos del Membrete PDF</span>
+                        </h2>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Edite el encabezado principal y los tres textos de la columna izquierda del informe PDF.
+                        </p>
+                      </div>
+                      <button
+                        type="button"
+                        onClick={() => {
+                          setWordSettings(DEFAULT_OPERARIOS_WORD_SETTINGS);
+                          saveOperariosWordSettings(DEFAULT_OPERARIOS_WORD_SETTINGS);
+                          showToast('success', 'Configuración del informe PDF restaurada a valores predeterminados.');
+                        }}
+                        className="text-[11px] text-slate-400 hover:text-white underline whitespace-nowrap cursor-pointer"
+                      >
+                        Restaurar
+                      </button>
+                    </div>
+
+                    <div className="space-y-3 text-xs">
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
+                          Encabezado Superior (Centro / Departamento)
+                        </label>
+                        <input
+                          type="text"
+                          value={wordSettings.companyOrDept}
+                          onChange={(e) => updateWordSettings({ companyOrDept: e.target.value })}
+                          placeholder="Centro de Telecomunicaciones CTA SE"
+                          className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+
+                      <div>
+                        <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
+                          Título Principal del Informe
+                        </label>
+                        <input
+                          type="text"
+                          value={wordSettings.reportTitle}
+                          onChange={(e) => updateWordSettings({ reportTitle: e.target.value })}
+                          className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-800 space-y-3">
+                        <div className="text-[11px] font-bold uppercase tracking-wider text-sky-400">
+                          Columna Izquierda del Cuadro de Datos
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
+                            1. Dirigido a
+                          </label>
+                          <input
+                            type="text"
+                            value={wordSettings.recipient}
+                            onChange={(e) => updateWordSettings({ recipient: e.target.value })}
+                            className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:border-sky-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
+                            2. Elaborado por
+                          </label>
+                          <input
+                            type="text"
+                            value={wordSettings.preparedBy}
+                            onChange={(e) => updateWordSettings({ preparedBy: e.target.value })}
+                            className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:border-sky-500"
+                          />
+                        </div>
+
+                        <div>
+                          <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
+                            3. Fuente Excel (opcional — vacío usa archivo subido)
+                          </label>
+                          <input
+                            type="text"
+                            value={wordSettings.excelSourceOverride}
+                            onChange={(e) => updateWordSettings({ excelSourceOverride: e.target.value })}
+                            placeholder={uploadMeta?.fileName ? `Automático: ${uploadMeta.fileName} (${excelRowsInMonth} reg.)` : 'Automático: IntReparadas (Módulo 3)'}
+                            className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:border-sky-500"
+                          />
+                        </div>
+                      </div>
+
+                      <div className="pt-2 border-t border-slate-800">
+                        <label className="block text-[11px] font-semibold text-slate-400 uppercase mb-1">
+                          Observaciones de Coordinación (opcional)
+                        </label>
+                        <textarea
+                          rows={3}
+                          value={wordSettings.observations}
+                          onChange={(e) => updateWordSettings({ observations: e.target.value })}
+                          placeholder="Notas adicionales para la sección de Conclusiones..."
+                          className="w-full px-3 py-2 bg-slate-950 border border-slate-700 rounded-xl text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                    </div>
+                  </section>
+
+                  {/* Right: Enable/Disable Tables and Comments */}
+                  <section className="xl:col-span-7 bg-slate-900 border border-slate-800 rounded-2xl p-5 space-y-4">
+                    <div className="flex flex-wrap items-start justify-between gap-3">
+                      <div>
+                        <h2 className="text-base font-bold text-white flex items-center gap-2">
+                          <SlidersHorizontal className="w-4 h-4 text-emerald-400" />
+                          <span>Tablas y Comentarios Visibles en el PDF</span>
+                        </h2>
+                        <p className="text-xs text-slate-400 mt-1">
+                          Active o desactive las tablas del informe PDF y sus notas explicativas. <strong>Para mostrar comentarios es obligatorio tener habilitada la tabla correspondiente.</strong>
+                        </p>
+                      </div>
+
+                      <div className="flex flex-wrap items-center gap-2">
+                        <button
+                          type="button"
+                          onClick={() => updatePdfSections({ ...DEFAULT_OPERARIOS_PDF_SECTIONS })}
+                          className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-[11px] font-semibold cursor-pointer"
+                        >
+                          Activar Todo
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            updatePdfSections({
+                              showKpiSummary: true,
+                              showKpiComments: false,
+                              showProductivityTable: true,
+                              showProductivityComments: false,
+                              showAttendanceTable: true,
+                              showAttendanceComments: false,
+                              showAuditSection: true,
+                              showAuditComments: false,
+                              showConclusionsSection: true,
+                              showCentralGrupoTable: true,
+                              showCentralGrupoComments: false,
+                              showDemoraAfectacionesTable: true,
+                              showDemoraAfectacionesComments: false
+                            })
+                          }
+                          className="px-3 py-1.5 bg-slate-800 hover:bg-slate-700 text-slate-200 border border-slate-700 rounded-xl text-[11px] font-semibold cursor-pointer"
+                        >
+                          Solo Tablas (Sin Comentarios)
+                        </button>
+                      </div>
+                    </div>
+
+                    <div className="divide-y divide-slate-800 border border-slate-800 rounded-xl overflow-hidden bg-slate-950">
+                      {pdfSectionItems.map((item, idx) => {
+                        const tableEnabled = pdfSec[item.tableKey];
+                        const commentEnabled = item.commentKey ? pdfSec[item.commentKey] : false;
+
+                        return (
+                          <div
+                            key={item.id}
+                            className={`p-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition-colors ${
+                              tableEnabled ? 'bg-slate-950' : 'bg-slate-950/50 opacity-75'
+                            }`}
+                          >
+                            <div className="min-w-0">
+                              <div className="text-xs font-bold text-white flex items-center gap-2">
+                                <span className="inline-flex items-center justify-center w-5 h-5 rounded-md bg-slate-800 text-sky-400 font-mono text-[11px] shrink-0">
+                                  {idx + 1}
+                                </span>
+                                <span>{item.title}</span>
+                              </div>
+                              <p className="text-[11px] text-slate-400 mt-0.5 pl-7">{item.desc}</p>
+                            </div>
+
+                            <div className="flex items-center gap-3 shrink-0 pl-7 sm:pl-0">
+                              <label className="inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border border-slate-800 bg-slate-900 text-[11px] font-semibold text-slate-200 cursor-pointer select-none">
+                                <input
+                                  type="checkbox"
+                                  checked={tableEnabled}
+                                  onChange={(e) => {
+                                    const checked = e.target.checked;
+                                    const patch: Partial<OperariosPdfSectionsConfig> = {
+                                      [item.tableKey]: checked
+                                    };
+                                    if (!checked && item.commentKey) {
+                                      patch[item.commentKey] = false;
+                                    }
+                                    updatePdfSections(patch);
+                                  }}
+                                  className="w-3.5 h-3.5 accent-sky-500 rounded cursor-pointer"
+                                />
+                                <span>Mostrar Tabla</span>
+                              </label>
+
+                              {item.commentKey ? (
+                                <label
+                                  title={!tableEnabled ? 'Obligatorio habilitar primero la tabla correspondiente' : 'Mostrar nota/comentario debajo de la tabla'}
+                                  className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border text-[11px] font-semibold select-none ${
+                                    !tableEnabled
+                                      ? 'border-slate-800/60 bg-slate-900/40 text-slate-500 cursor-not-allowed'
+                                      : 'border-slate-800 bg-slate-900 text-slate-200 cursor-pointer'
+                                  }`}
+                                >
+                                  <input
+                                    type="checkbox"
+                                    disabled={!tableEnabled}
+                                    checked={tableEnabled && commentEnabled}
+                                    onChange={(e) => {
+                                      if (!tableEnabled || !item.commentKey) return;
+                                      updatePdfSections({ [item.commentKey]: e.target.checked });
+                                    }}
+                                    className="w-3.5 h-3.5 accent-emerald-500 rounded cursor-pointer disabled:cursor-not-allowed"
+                                  />
+                                  <span>Comentarios</span>
+                                  {!tableEnabled && <Lock className="w-3 h-3 text-slate-500" />}
+                                </label>
+                              ) : (
+                                <span className="text-[10px] text-slate-500 italic px-2">Bloque de texto</span>
+                              )}
+                            </div>
+                          </div>
+                        );
+                      })}
+                    </div>
+                  </section>
+                </div>
+              );
+            })()}
+          </div>
         )}
 
         {/* Word Summary Preview Modal (Improvement 2 - Corporate Executive Layout) */}
@@ -1393,11 +1751,11 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                     <span>Personalizar Membrete</span>
                   </button>
                   <button
-                    onClick={handleExportWord}
+                    onClick={handleExportPdf}
                     className="flex items-center gap-1.5 px-4 py-2 bg-sky-600 hover:bg-sky-500 text-white rounded-xl text-xs font-bold transition-colors cursor-pointer"
                   >
                     <Download className="w-4 h-4" />
-                    <span>Descargar Word (.doc)</span>
+                    <span>Descargar PDF (.pdf)</span>
                   </button>
                   <button
                     onClick={() => setIsPreviewOpen(false)}
@@ -1413,9 +1771,9 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                 {/* Optional Corporate Letterhead Customizer */}
                 {showWordConfig && (
                   <div className="bg-slate-950 border border-sky-500/30 rounded-xl p-4 space-y-3">
-                    <div className="flex items-center justify-between">
+                    <div className="flex flex-wrap items-center justify-between gap-2">
                       <span className="text-xs font-bold text-sky-300 uppercase tracking-wider">
-                        Datos Oficiales del Membrete y Firmas del Word
+                        Datos del Membrete PDF (también editables en Configuración → Informe PDF)
                       </span>
                       <button
                         type="button"
@@ -1430,7 +1788,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                     </div>
                     <div className="grid grid-cols-1 md:grid-cols-2 gap-3 text-xs">
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">Gerencia / Empresa / Área</label>
+                        <label className="block text-[11px] text-slate-400 mb-1">Encabezado Superior (Centro / Área)</label>
                         <input
                           type="text"
                           value={wordSettings.companyOrDept}
@@ -1448,7 +1806,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                         />
                       </div>
                       <div>
-                        <label className="block text-[11px] text-slate-400 mb-1">Dirigido a (Destinatario / Jefatura)</label>
+                        <label className="block text-[11px] text-slate-400 mb-1">Dirigido a</label>
                         <input
                           type="text"
                           value={wordSettings.recipient}
@@ -1465,13 +1823,23 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                           className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-sky-500"
                         />
                       </div>
-                      <div className="md:col-span-2">
+                      <div>
+                        <label className="block text-[11px] text-slate-400 mb-1">Fuente Excel (opcional)</label>
+                        <input
+                          type="text"
+                          value={wordSettings.excelSourceOverride}
+                          onChange={(e) => updateWordSettings({ excelSourceOverride: e.target.value })}
+                          placeholder="Vacío = automático del archivo cargado"
+                          className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-sky-500"
+                        />
+                      </div>
+                      <div>
                         <label className="block text-[11px] text-slate-400 mb-1">Observaciones adicionales (opcional)</label>
-                        <textarea
-                          rows={2}
+                        <input
+                          type="text"
                           value={wordSettings.observations}
                           onChange={(e) => updateWordSettings({ observations: e.target.value })}
-                          placeholder="Agregue comentarios ejecutivos o acuerdos para incluir en la sección de conclusiones del Word..."
+                          placeholder="Comentarios para la sección de Conclusiones..."
                           className="w-full px-3 py-1.5 bg-slate-900 border border-slate-700 rounded-lg text-white focus:outline-none focus:border-sky-500"
                         />
                       </div>
@@ -1479,11 +1847,36 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                   </div>
                 )}
 
-                {operarios.length === 0 ? (
+                {operarios.length === 0 && !hasUploadedExcelRows ? (
                   <p className="text-xs text-slate-400 text-center py-8">
-                    No hay operarios configurados para mostrar en el informe.
+                    No hay operarios configurados ni archivo IntReparadas cargado para mostrar en el informe.
                   </p>
-                ) : (
+                ) : (() => {
+                  const pSec = {
+                    ...DEFAULT_OPERARIOS_PDF_SECTIONS,
+                    ...(wordSettings.pdfSections || {})
+                  };
+                  const showKpi = pSec.showKpiSummary;
+                  const showKpiNotes = pSec.showKpiSummary && pSec.showKpiComments;
+                  const showProd = pSec.showProductivityTable;
+                  const showProdNotes = pSec.showProductivityTable && pSec.showProductivityComments;
+                  const showAtt = pSec.showAttendanceTable;
+                  const showAttNotes = pSec.showAttendanceTable && pSec.showAttendanceComments;
+                  const showAud = pSec.showAuditSection;
+                  const showAudNotes = pSec.showAuditSection && pSec.showAuditComments;
+                  const showConcl = pSec.showConclusionsSection;
+                  const showCg = pSec.showCentralGrupoTable;
+                  const showCgNotes = pSec.showCentralGrupoTable && pSec.showCentralGrupoComments;
+                  const showDa = pSec.showDemoraAfectacionesTable;
+                  const showDaNotes = pSec.showDemoraAfectacionesTable && pSec.showDemoraAfectacionesComments;
+
+                  let secCounter = 1;
+                  const nextLabel = (t: string) => `${secCounter++}. ${t}`;
+                  const excelSourceLabel = wordSettings.excelSourceOverride.trim()
+                    ? wordSettings.excelSourceOverride.trim()
+                    : `${uploadMeta?.fileName || 'IntReparadas (Módulo 3)'} (${excelRowsInMonth} reg.)`;
+
+                  return (
                   <div className="bg-white text-slate-800 rounded-xl p-6 sm:p-8 shadow-inner space-y-6">
                     {/* Corporate Letterhead Preview */}
                     <div className="border border-slate-900 overflow-hidden">
@@ -1523,20 +1916,21 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                         <span className="font-bold text-slate-600">PLAN DIARIO: </span>
                         <span className="font-bold text-slate-900">{dailyPlan} rep./día</span>
                       </div>
-                      <div className="p-2.5 sm:border-r border-slate-200">
+                      <div className="p-2.5 border-b sm:border-b-0 sm:border-r border-slate-200">
                         <span className="font-bold text-slate-600">ELABORADO POR: </span>
                         <span className="text-slate-900">{wordSettings.preparedBy}</span>
                       </div>
                       <div className="p-2.5">
                         <span className="font-bold text-slate-600">FUENTE EXCEL: </span>
-                        <span className="text-slate-900">{uploadMeta?.fileName || 'IntReparadas'} ({excelRowsInMonth} reg.)</span>
+                        <span className="text-slate-900">{excelSourceLabel}</span>
                       </div>
                     </div>
 
-                    {/* Section 1: KPI Cards */}
+                    {/* KPI Cards */}
+                    {showKpi && (
                     <div className="space-y-3">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
-                        1. Resumen Ejecutivo e Indicadores Globales
+                        {nextLabel('Resumen Ejecutivo e Indicadores Globales')}
                       </h3>
                       <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
                         <div className="border border-slate-300 border-t-4 border-t-slate-900 bg-slate-50 p-3">
@@ -1568,12 +1962,19 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                           </div>
                         </div>
                       </div>
+                      {showKpiNotes && (
+                        <div className="border border-slate-300 border-l-4 border-l-sky-600 bg-slate-50 p-3 text-xs text-slate-700 leading-relaxed">
+                          <strong>Síntesis Gerencial:</strong> Durante el período de <strong>{formatMonthLabel(selectedMonth)}</strong> se evaluó a <strong>{reportRows.length} operario(s)</strong> frente a un plan diario de <strong>{dailyPlan} rep./día</strong>, logrando <strong>{reportTotals.repEf}</strong> reparaciones efectivas contra una meta de <strong>{reportTotals.plan}</strong> (cumplimiento global del <strong>{reportTotals.plan > 0 ? Math.round((reportTotals.repEf / reportTotals.plan) * 1000) / 10 : 0}%</strong>).
+                        </div>
+                      )}
                     </div>
+                    )}
 
-                    {/* Section 2: Productivity Comparison Table */}
+                    {/* Productivity Comparison Table */}
+                    {showProd && (
                     <div className="space-y-2">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
-                        2. Cuadro Oficial de Productividad y Cumplimiento por Operario
+                        {nextLabel('Cuadro Oficial de Productividad y Cumplimiento por Operario')}
                       </h3>
                       <div className="border border-slate-300 overflow-x-auto">
                         <table className="w-full text-xs border-collapse">
@@ -1639,12 +2040,19 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                           </tbody>
                         </table>
                       </div>
+                      {showProdNotes && (
+                        <p className="text-[11px] italic text-slate-500">
+                          Nota Metodológica: "Días Trabajado" cuenta fechas únicas en Fecha de Cierre (cruce exacto Código = Despachador). "Rep. Efectivas" suma los trabajos en Teléfono/Servicio. "Diferencia" se destaca en verde (&gt; 0) y rojo suave (&lt; 0).
+                        </p>
+                      )}
                     </div>
+                    )}
 
-                    {/* Section 3: Consolidated Attendance Table */}
+                    {/* Consolidated Attendance Table */}
+                    {showAtt && (
                     <div className="space-y-2">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
-                        3. Resumen de Días Justificados y Ausencias Injustificadas por Operario
+                        {nextLabel('Resumen de Días Justificados y Ausencias Injustificadas por Operario')}
                       </h3>
                       <div className="border border-slate-300 overflow-x-auto">
                         <table className="w-full text-xs border-collapse">
@@ -1703,15 +2111,29 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                                 </tr>
                               );
                             })}
+                            <tr className="bg-slate-200 font-bold text-slate-900">
+                              <td className="px-3 py-2 border border-slate-300">TOTALES DE ASISTENCIA</td>
+                              <td className="px-3 py-2 text-center border border-slate-300 font-mono tabular-nums text-emerald-800">{reportTotals.diasAsist}</td>
+                              <td className="px-3 py-2 text-center border border-slate-300 font-mono tabular-nums text-sky-800">{reportRows.reduce((s, r) => s + r.totalDiasJustificados, 0)}</td>
+                              <td className="px-3 py-2 text-center border border-slate-300 font-mono tabular-nums text-rose-800">{reportRows.reduce((s, r) => s + r.ausenciasInjustificadas, 0)}</td>
+                              <td className="px-3 py-2 border border-slate-300 text-[11px] text-slate-700">Consolidado mensual de jornadas registradas</td>
+                            </tr>
                           </tbody>
                         </table>
                       </div>
+                      {showAttNotes && (
+                        <p className="text-[11px] italic text-slate-500">
+                          Resumen de Asistencia: Se registraron {reportTotals.diasAsist} jornadas trabajadas, {reportRows.reduce((s, r) => s + r.totalDiasJustificados, 0)} día(s) justificado(s) y {reportRows.reduce((s, r) => s + r.ausenciasInjustificadas, 0)} ausencia(s) injustificada(s).
+                        </p>
+                      )}
                     </div>
+                    )}
 
-                    {/* Section 4: Consistency Audit */}
+                    {/* Consistency Audit */}
+                    {showAud && (
                     <div className="space-y-2">
                       <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
-                        4. Auditoría de Consistencia (Asistencia vs. IntReparadas)
+                        {nextLabel('Auditoría de Consistencia (Asistencia vs. IntReparadas)')}
                       </h3>
                       {totalConflictsCount === 0 ? (
                         <div className="border border-emerald-300 bg-emerald-50 p-3 text-xs text-emerald-800">
@@ -1731,25 +2153,189 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                           </ul>
                         </div>
                       )}
+                      {showAudNotes && (
+                        <p className="text-[11px] italic text-slate-500">
+                          Nota de Auditoría: Contraste automático entre códigos Despachador en IntReparadas y ausencias o justificaciones registradas en Asistencia.
+                        </p>
+                      )}
                     </div>
+                    )}
 
-                    {/* Section 5: Signature Block Preview */}
-                    <div className="grid grid-cols-3 gap-6 pt-8 text-center text-[11px] text-slate-700">
-                      <div className="border-t border-slate-700 pt-1.5">
-                        <div className="font-bold text-slate-900">ELABORADO POR</div>
-                        <div className="text-slate-500 text-[10px]">{wordSettings.preparedBy}</div>
-                      </div>
-                      <div className="border-t border-slate-700 pt-1.5">
-                        <div className="font-bold text-slate-900">REVISADO POR</div>
-                        <div className="text-slate-500 text-[10px]">Supervisión Técnica de Operaciones</div>
-                      </div>
-                      <div className="border-t border-slate-700 pt-1.5">
-                        <div className="font-bold text-slate-900">APROBADO / VISTO BUENO</div>
-                        <div className="text-slate-500 text-[10px]">{wordSettings.recipient}</div>
+                    {/* Conclusions (NO bottom signature block) */}
+                    {showConcl && (
+                    <div className="space-y-3">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
+                        {nextLabel('Conclusiones Operativas del Período')}
+                      </h3>
+                      <div className="border border-slate-300 bg-slate-50 p-3.5 text-xs text-slate-700 space-y-1.5">
+                        <div className="font-bold text-slate-900">Puntos Clave para Seguimiento de Jefatura:</div>
+                        <ul className="list-disc pl-5 space-y-1">
+                          <li>
+                            <strong>Balance de Cumplimiento:</strong> {reportRows.filter(r => r.diferencia > 0).length} operario(s) superaron la meta asignada y {reportRows.filter(r => r.diferencia < 0).length} presentaron saldo negativo respecto al plan de {dailyPlan} rep./día.
+                          </li>
+                          <li>
+                            <strong>Disciplina y Asistencia:</strong> {reportRows.filter(r => r.ausenciasInjustificadas > 0).length === 0 ? 'No se reportaron ausencias injustificadas en el período.' : `${reportRows.filter(r => r.ausenciasInjustificadas > 0).length} operario(s) registraron ausencias injustificadas.`}
+                          </li>
+                          {wordSettings.observations.trim() && (
+                            <li><strong>Observaciones de Coordinación:</strong> {wordSettings.observations.trim()}</li>
+                          )}
+                        </ul>
                       </div>
                     </div>
+                    )}
+
+                    {/* Reparaciones por Central Telefónica (Central × Grupo) */}
+                    {showCg && (
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
+                        {nextLabel('Reparaciones por Central Telefónica')}
+                      </h3>
+                      {centralGrupoData.rows.length === 0 ? (
+                        <div className="border border-slate-300 bg-slate-50 p-3 text-xs text-slate-500 text-center italic">
+                          No existen reparaciones registradas en IntReparadas para el período {formatMonthLabel(selectedMonth)}.
+                        </div>
+                      ) : (
+                        <div className="border border-slate-300 overflow-x-auto">
+                          <table className="w-full text-xs border-collapse">
+                            <thead className="bg-slate-900 text-white">
+                              <tr>
+                                <th className="px-3 py-2 text-left font-bold border border-slate-700">Central Telefónica</th>
+                                {centralGrupoData.groups.map(g => (
+                                  <th key={g} className="px-2.5 py-2 text-center font-bold border border-slate-700">{g}</th>
+                                ))}
+                                <th className="px-3 py-2 text-center font-bold border border-slate-700 bg-sky-900">Total General</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {centralGrupoData.rows.map((row, idx) => (
+                                <tr key={row.central} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                                  <td className="px-3 py-2 border border-slate-300 font-bold text-slate-900">{row.central}</td>
+                                  {centralGrupoData.groups.map(g => (
+                                    <td key={g} className="px-2.5 py-2 border border-slate-300 text-center font-mono tabular-nums">
+                                      {row.countsByGroup[g] || 0}
+                                    </td>
+                                  ))}
+                                  <td className="px-3 py-2 border border-slate-300 text-center font-mono tabular-nums font-bold bg-sky-50 text-sky-800">
+                                    {row.totalGeneral}
+                                  </td>
+                                </tr>
+                              ))}
+                              <tr className="bg-slate-800 text-white font-bold">
+                                <td className="px-3 py-2 border border-slate-700">Total General</td>
+                                {centralGrupoData.groups.map(g => (
+                                  <td key={g} className="px-2.5 py-2 border border-slate-700 text-center font-mono tabular-nums">
+                                    {centralGrupoData.totalsByGroup[g] || 0}
+                                  </td>
+                                ))}
+                                <td className="px-3 py-2 border border-slate-700 text-center font-mono tabular-nums bg-slate-950 text-sky-300">
+                                  {centralGrupoData.grandTotal}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                      {showCgNotes && (
+                        <p className="text-[11px] italic text-slate-500">
+                          Nota Metodológica: Distribución de trabajos reparados extraídos del archivo IntReparadas (filas = Central Telefónica, columnas = Grupo) contabilizando el total de Teléfonos/Servicios cerrados en cada central.
+                        </p>
+                      )}
+                    </div>
+                    )}
+
+                    {/* Reparaciones por Demora en Días y Afectaciones */}
+                    {showDa && (
+                    <div className="space-y-2">
+                      <h3 className="text-xs font-bold uppercase tracking-wider text-slate-900 border-b-2 border-sky-600 pb-1">
+                        {nextLabel('Reparaciones por Demora en Días y Afectaciones')}
+                      </h3>
+                      {centralDemoraAfectacionData.rows.length === 0 ? (
+                        <div className="border border-slate-300 bg-slate-50 p-3 text-xs text-slate-500 text-center italic">
+                          No existen datos de demora o afectaciones en IntReparadas para el período {formatMonthLabel(selectedMonth)}.
+                        </div>
+                      ) : (
+                        <div className="border border-slate-300 overflow-x-auto">
+                          <table className="w-full text-xs border-collapse">
+                            <thead className="bg-slate-800 text-white">
+                              <tr>
+                                <th className="px-3 py-2 text-left font-bold border border-slate-700">Central Telefónica</th>
+                                <th className="px-2.5 py-2 text-center font-bold border border-slate-700">1 día (&lt; 2)</th>
+                                <th className="px-2.5 py-2 text-center font-bold border border-slate-700">3 días (&lt; 4)</th>
+                                <th className="px-2.5 py-2 text-center font-bold border border-slate-700">+3 días (&gt; 3)</th>
+                                {centralDemoraAfectacionData.afectacionCols.map(c => (
+                                  <th key={c.id} className="px-2.5 py-2 text-center font-bold border border-slate-700 bg-amber-950/60">
+                                    {c.label}
+                                  </th>
+                                ))}
+                                <th className="px-3 py-2 text-center font-bold border border-slate-700 bg-sky-900">Total General</th>
+                              </tr>
+                            </thead>
+                            <tbody>
+                              {centralDemoraAfectacionData.rows.map((row, idx) => (
+                                <tr key={row.central} className={idx % 2 === 0 ? 'bg-white' : 'bg-slate-50'}>
+                                  <td className="px-3 py-2 border border-slate-300 font-bold text-slate-900">{row.central}</td>
+                                  <td className="px-2.5 py-2 border border-slate-300 text-center font-mono tabular-nums text-emerald-700 font-semibold">
+                                    {row.delay1Dia}
+                                  </td>
+                                  <td className="px-2.5 py-2 border border-slate-300 text-center font-mono tabular-nums text-sky-700 font-semibold">
+                                    {row.delay3Dias}
+                                  </td>
+                                  <td className={`px-2.5 py-2 border border-slate-300 text-center font-mono tabular-nums font-semibold ${row.delayMas3Dias > 0 ? 'bg-rose-50 text-rose-700' : 'text-slate-500'}`}>
+                                    {row.delayMas3Dias}
+                                  </td>
+                                  {centralDemoraAfectacionData.afectacionCols.map(c => {
+                                    const v = row.afectacionesCounts[c.id] || 0;
+                                    return (
+                                      <td
+                                        key={c.id}
+                                        className={`px-2.5 py-2 border border-slate-300 text-center font-mono tabular-nums ${v > 0 ? 'bg-amber-50 text-amber-800 font-semibold' : 'text-slate-500'}`}
+                                      >
+                                        {v}
+                                      </td>
+                                    );
+                                  })}
+                                  <td className="px-3 py-2 border border-slate-300 text-center font-mono tabular-nums font-bold bg-sky-50 text-sky-800">
+                                    {row.totalGeneral}
+                                  </td>
+                                </tr>
+                              ))}
+                              <tr className="bg-slate-800 text-white font-bold">
+                                <td className="px-3 py-2 border border-slate-700">Total General</td>
+                                <td className="px-2.5 py-2 border border-slate-700 text-center font-mono tabular-nums">
+                                  {centralDemoraAfectacionData.totalDelay1Dia}
+                                </td>
+                                <td className="px-2.5 py-2 border border-slate-700 text-center font-mono tabular-nums">
+                                  {centralDemoraAfectacionData.totalDelay3Dias}
+                                </td>
+                                <td className="px-2.5 py-2 border border-slate-700 text-center font-mono tabular-nums">
+                                  {centralDemoraAfectacionData.totalDelayMas3Dias}
+                                </td>
+                                {centralDemoraAfectacionData.afectacionCols.map(c => (
+                                  <td key={c.id} className="px-2.5 py-2 border border-slate-700 text-center font-mono tabular-nums">
+                                    {centralDemoraAfectacionData.totalsByAfectacion[c.id] || 0}
+                                  </td>
+                                ))}
+                                <td className="px-3 py-2 border border-slate-700 text-center font-mono tabular-nums bg-slate-950 text-sky-300">
+                                  {centralDemoraAfectacionData.grandTotal}
+                                </td>
+                              </tr>
+                            </tbody>
+                          </table>
+                        </div>
+                      )}
+                      {showDaNotes && (
+                        <p className="text-[11px] italic text-slate-500">
+                          Nota Metodológica: Clasificación según "Demora en Días": 1 día (&lt; 2), 3 días (&lt; 4, 2 a 3 días) y +3 días (&gt; 3).{' '}
+                          {centralDemoraAfectacionData.afectacionCols.length > 0
+                            ? `Las columnas de Afectaciones (${centralDemoraAfectacionData.afectacionCols.map(c => c.label).join(', ')}) cuentan las reparaciones cuya Fecha de Cierre cae dentro del intervalo configurado en el Módulo 2.`
+                            : 'No hay afectaciones con rango de fechas activo configuradas actualmente en el Módulo 2.'}
+                        </p>
+                      )}
+                    </div>
+                    )}
                   </div>
-                )}
+                  );
+                })()}
               </div>
             </div>
           </div>
