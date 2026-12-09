@@ -47,7 +47,9 @@ import {
 import { Central, WorkGroup } from '../types';
 import {
   loadCablePendingTasks,
-  saveCablePendingTasks
+  saveCablePendingTasks,
+  extractItemReportDate,
+  isReportDateWithinRange
 } from '../utils/ipCablesStorage';
 import { getDemoraDays } from './AnalisisIpView';
 import { extractProblemaFromItem, getAuxiliaryDataForService, findMatchingZoneForItem } from '../utils/ipCablesExcelParser';
@@ -665,23 +667,11 @@ export const CablePendingTasksView: React.FC<CablePendingTasksViewProps> = ({
             terminalVal = '-';
           }
 
-          // Afectaciones logic
+          // Afectaciones logic (busca fecha en columna Fecha Cierre / fallback Fecha Reporte)
           let afectacion = '-';
           if (task.hasAfectacion && task.afectacionMotivo) {
-            const rowDateStr = (matchedRow.fechaReporte || fechaReporte || '').trim().slice(0, 10);
-            const start = task.afectacionFechaInicio || '';
-            const end = task.afectacionFechaFin || '';
-
-            let matchesRange = true;
-            if (start && end) {
-              matchesRange = Boolean(rowDateStr && rowDateStr !== '-' && rowDateStr >= start && rowDateStr <= end);
-            } else if (start) {
-              matchesRange = Boolean(rowDateStr && rowDateStr !== '-' && rowDateStr >= start);
-            } else if (end) {
-              matchesRange = Boolean(rowDateStr && rowDateStr !== '-' && rowDateStr <= end);
-            }
-
-            if (matchesRange) {
+            const itemDateYMD = extractItemReportDate(matchedRow);
+            if (isReportDateWithinRange(itemDateYMD, task.afectacionFechaInicio, task.afectacionFechaFin)) {
               afectacion = task.afectacionMotivo;
             }
           }
@@ -760,20 +750,8 @@ export const CablePendingTasksView: React.FC<CablePendingTasksViewProps> = ({
 
             let afectacion = '-';
             if (task.hasAfectacion && task.afectacionMotivo) {
-              const rowDateStr = (matchedRow.fechaReporte || fechaReporte || '').trim().slice(0, 10);
-              const start = task.afectacionFechaInicio || '';
-              const end = task.afectacionFechaFin || '';
-
-              let matchesRange = true;
-              if (start && end) {
-                matchesRange = Boolean(rowDateStr && rowDateStr !== '-' && rowDateStr >= start && rowDateStr <= end);
-              } else if (start) {
-                matchesRange = Boolean(rowDateStr && rowDateStr !== '-' && rowDateStr >= start);
-              } else if (end) {
-                matchesRange = Boolean(rowDateStr && rowDateStr !== '-' && rowDateStr <= end);
-              }
-
-              if (matchesRange) {
+              const itemDateYMD = extractItemReportDate(matchedRow);
+              if (isReportDateWithinRange(itemDateYMD, task.afectacionFechaInicio, task.afectacionFechaFin)) {
                 afectacion = task.afectacionMotivo;
               }
             }

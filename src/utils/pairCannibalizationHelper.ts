@@ -4,6 +4,7 @@ import { loadParsedIpData } from './ipCablesStorage';
 import { extractTerminalFromItem, extractTelefonoFromItem, extractDireccionFromItem, cleanCableName } from './ipCablesExcelParser';
 import * as XLSX from 'xlsx-js-style';
 import { saveXlsxWorkbook } from './fileDownloadHelper';
+import { cleanCodeWhitespace, normalizeOperarioCodeForMatch } from './operariosAnalyzer';
 
 /**
  * List of 26 generic/internal terminal codes strictly omitted as per user specifications:
@@ -504,7 +505,8 @@ export function detectPairCannibalizationEvents(
 
       const isSameTech = Boolean(
         r1.technician && target.technician &&
-        r1.technician.trim().toLowerCase() === target.technician.trim().toLowerCase()
+        normalizeOperarioCodeForMatch(r1.technician).toLowerCase() ===
+          normalizeOperarioCodeForMatch(target.technician).toLowerCase()
       );
 
       const relationText = comp.matchType === 'SAME_TERMINAL'
@@ -523,7 +525,7 @@ export function detectPairCannibalizationEvents(
         diffHoursEstimate: diffDays * 24,
         intervalCategory,
         suspicionLevel,
-        suspectedTechnician: r1.technician || 'Operario No Asignado',
+        suspectedTechnician: cleanCodeWhitespace(r1.technician) || 'Operario No Asignado',
         isSameTech,
         description,
 
@@ -532,7 +534,7 @@ export function detectPairCannibalizationEvents(
         firstTicket: r1.ticketCode || 'S/N',
         firstService: r1.serviceNumber,
         firstDate: r1.date,
-        firstTech: r1.technician || 'Operario No Asignado',
+        firstTech: cleanCodeWhitespace(r1.technician) || 'Operario No Asignado',
         firstTerminal: term1,
         firstPair: getRecordPair(r1),
         firstClave: r1.claveCode || 'C-01',
@@ -545,7 +547,7 @@ export function detectPairCannibalizationEvents(
         secondTicket: target.ticketCode || 'S/N',
         secondService: target.serviceNumber,
         secondDate: target.date,
-        secondTech: target.technician || 'Operario No Asignado',
+        secondTech: cleanCodeWhitespace(target.technician) || 'Operario No Asignado',
         secondTerminal: term2,
         secondPair: target.pair || '',
         secondClave: target.claveCode || 'C-01',

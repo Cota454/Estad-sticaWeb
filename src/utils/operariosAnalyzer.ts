@@ -3,6 +3,7 @@ import {
   Operario,
   AttendanceReason,
   OperariosAttendanceStore,
+  OperariosAttendanceNotesStore,
   OperariosPlanConfig,
   OperarioWordReportRow,
   OperarioJustificationDetail,
@@ -105,6 +106,32 @@ function normalizeHeaderName(key: string): string {
 }
 
 /**
+ * Collapses multiple/non-breaking/tab/newline whitespace into a single space and trims ends.
+ */
+export function cleanCodeWhitespace(value: string | undefined | null): string {
+  return String(value ?? '').replace(/[\s\u00A0]+/g, ' ').trim();
+}
+
+/**
+ * Normalizes Despachador / Código de Operario for comparison by removing all whitespace characters.
+ */
+export function normalizeOperarioCodeForMatch(value: string | undefined | null): string {
+  return String(value ?? '').replace(/[\s\u00A0]+/g, '').trim();
+}
+
+/**
+ * Matches a search query against a target string ignoring extra, leading/trailing, or internal whitespace differences.
+ */
+export function matchesNormalizedSearchTerm(value: string | undefined | null, query: string): boolean {
+  const cleanQ = cleanCodeWhitespace(query).toLowerCase();
+  if (!cleanQ) return true;
+  const compactQ = normalizeOperarioCodeForMatch(query).toLowerCase();
+  const cleanVal = cleanCodeWhitespace(value).toLowerCase();
+  const compactVal = normalizeOperarioCodeForMatch(value).toLowerCase();
+  return cleanVal.includes(cleanQ) || (compactQ !== '' && compactVal.includes(compactQ));
+}
+
+/**
  * Finds the value from rawRowData matching any of the candidate normalized header keys.
  */
 function getFieldFromRaw(raw: Record<string, any> | undefined, candidates: string[]): string {
@@ -113,7 +140,7 @@ function getFieldFromRaw(raw: Record<string, any> | undefined, candidates: strin
   for (const cand of candidates) {
     const exactKey = keys.find(k => normalizeHeaderName(k) === cand);
     if (exactKey !== undefined && raw[exactKey] !== undefined && raw[exactKey] !== null) {
-      const val = String(raw[exactKey]).trim();
+      const val = cleanCodeWhitespace(String(raw[exactKey]));
       if (val !== '') return val;
     }
   }
@@ -222,7 +249,7 @@ export function extractIntReparadasRows(repairRecords: RepairRecord[]): {
   sourceRecords.forEach(r => {
     const raw = r.rawRowData;
 
-    // 1. Despachador (exact value trimmed; may be empty for general central totals)
+    // 1. Despachador (cleaned of redundant/NBSP whitespace; may be empty for general central totals)
     let despachador = getFieldFromRaw(raw, [
       'despachador',
       'despacho',
@@ -231,14 +258,14 @@ export function extractIntReparadasRows(repairRecords: RepairRecord[]): {
       'operario',
       'despachadopor'
     ]);
-    if (!despachador && r.technician && r.technician !== 'Brigada de Campo') {
-      despachador = r.technician.trim();
+    if (!despachador && r.technician && cleanCodeWhitespace(r.technician) !== 'Brigada de Campo') {
+      despachador = cleanCodeWhitespace(r.technician);
     }
 
-    // 2. Fecha de Cierre (only day YYYY-MM-DD)
+    // 2. Fecha Cierre (only day YYYY-MM-DD)
     const rawFechaCierre = getFieldFromRaw(raw, [
-      'fechadecierre',
       'fechacierre',
+      'fechadecierre',
       'fcierre',
       'fechaliquidacion',
       'fechareparacion'
@@ -318,12 +345,12 @@ export function extractIntReparadasRows(repairRecords: RepairRecord[]): {
 
     monthSet.add(parsedDay.slice(0, 7));
     extracted.push({
-      despachadorCode: despachador.trim(),
+      despachadorCode: cleanCodeWhitespace(despachador),
       fechaCierreDay: parsedDay,
       fechaReporteDay,
-      telefonoOrServicio: telOrServ.trim(),
-      central: central.trim(),
-      grupo: grupo.trim(),
+      telefonoOrServicio: cleanCodeWhitespace(telOrServ),
+      central: cleanCodeWhitespace(central),
+      grupo: cleanCodeWhitespace(grupo),
       demoraEnDias,
       recordId: r.id
     });
@@ -547,6 +574,7 @@ export function computeOperariosReport(params: {
   operarios: Operario[];
   reasons: AttendanceReason[];
   attendanceStore: OperariosAttendanceStore;
+  attendanceNotesStore?: OperariosAttendanceNotesStore;
   monthKey: string;
   planConfig: OperariosPlanConfig;
   repairRecords: RepairRecord[];
@@ -560,22 +588,25 @@ export function computeOperariosReport(params: {
   centralGrupoData: CentralGrupoReportData;
   centralDemoraAfectacionData: CentralDemoraAfectacionReportData;
 } {
-  const { operarios, reasons, attendanceStore, monthKey, planConfig, repairRecords } = params;
+  const { operarios, reasons, attendanceStore, attendanceNotesStore, monthKey, planConfig, repairRecords } = params;
   const calendarDays = buildMonthCalendarDays(monthKey);
   const { rows: allIntRows, monthsAvailable, hasUploadedExcelRows } = extractIntReparadasRows(repairRecords);
 
   const monthIntRows = allIntRows.filter(r => r.fechaCierreDay.startsWith(monthKey));
   const dailyPlan = Math.max(1, planConfig.mode === 'preset' ? planConfig.presetValue : planConfig.customValue);
   const monthAtt = attendanceStore[monthKey] || {};
+  const monthNotes = (attendanceNotesStore && attendanceNotesStore[monthKey]) || {};
   const reasonMap = new Map<string, AttendanceReason>(reasons.map(r => [r.id, r]));
 
   const centralGrupoData = computeCentralGrupoReport(monthIntRows);
   const centralDemoraAfectacionData = computeCentralDemoraAfectacionReport(monthIntRows);
 
   const reportRows: OperarioWordReportRow[] = operarios.map(op => {
-    const codeTrimmed = op.code.trim();
-    // Exact match against Despachador column
-    const opExcelRows = codeTrimmed ? monthIntRows.filter(r => r.despachadorCode === codeTrimmed) : [];
+    const normalizedOpCode = normalizeOperarioCodeForMatch(op.code);
+    // Match against Despachador column ignoring leading/trailing/multiple/internal whitespace
+    const opExcelRows = normalizedOpCode
+      ? monthIntRows.filter(r => normalizeOperarioCodeForMatch(r.despachadorCode) === normalizedOpCode)
+      : [];
 
     // Count unique days worked from Fecha de Cierre + repairs per day
     const excelDayCountMap = new Map<string, number>();
@@ -588,6 +619,7 @@ export function computeOperariosReport(params: {
 
     // Attendance analysis (only non-Sunday, non-future days)
     const opAtt = monthAtt[op.id] || {};
+    const opNotes = monthNotes[op.id] || {};
     let diasLaboralesAsistencia = 0;
     let ausenciasInjustificadas = 0;
     const ausenciaInjustificadaDates: string[] = [];
@@ -615,17 +647,23 @@ export function computeOperariosReport(params: {
             });
           }
         } else {
-          // User-created justified reason
+          // User-created or 'Otros Motivos' justified reason
           const existing = customReasonMap.get(reason.id) || {
             reasonId: reason.id,
             reasonName: reason.name,
             description: reason.description,
             kind: reason.kind,
             count: 0,
-            dates: []
+            dates: [],
+            customNotesByDate: {}
           };
           existing.count++;
           existing.dates.push(day.dateStr);
+          const customNote = (opNotes[day.dateStr] || '').trim();
+          if (customNote) {
+            if (!existing.customNotesByDate) existing.customNotesByDate = {};
+            existing.customNotesByDate[day.dateStr] = customNote;
+          }
           customReasonMap.set(reason.id, existing);
 
           if (excelCountOnDay > 0) {
@@ -650,7 +688,7 @@ export function computeOperariosReport(params: {
 
     return {
       operario: op,
-      displayNameAndCode: `${op.name} (${op.code})`,
+      displayNameAndCode: `${cleanCodeWhitespace(op.name)} (${cleanCodeWhitespace(op.code)})`,
       diasTrabajadosExcel,
       diasLaboralesAsistencia,
       repEfectivas,

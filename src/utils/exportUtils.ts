@@ -13,9 +13,17 @@ import {
   SystemHistoryBackup
 } from '../types';
 import { getTodayStr, formatDateLong } from './dateUtils';
-import { loadZones, loadCableRules, loadParsedIpData, loadPrintedServices, loadCablePendingTasks } from './ipCablesStorage';
+import {
+  loadZones,
+  loadCableRules,
+  loadParsedIpData,
+  loadPrintedServices,
+  loadCablePendingTasks,
+  loadCableAfectaciones
+} from './ipCablesStorage';
 import { loadReportSettings } from './settingsUtils';
 import { loadWordReportProfiles } from './wordProfileUtils';
+import { loadIncoherentConfig } from './incoherentAuditHelper';
 import { saveFileWithPickerOrFallback } from './fileDownloadHelper';
 import {
   loadCentrosTelefonicos,
@@ -23,6 +31,15 @@ import {
   loadQualityCustomization,
   loadQualityDailyRecords
 } from './qualityIndicatorsStorage';
+import {
+  loadOperarios,
+  loadAttendanceReasons,
+  loadAttendanceStore,
+  loadAttendanceNotesStore,
+  loadOperariosPlanConfig,
+  loadIntReparadasUploadMeta,
+  loadOperariosWordSettings
+} from './operariosStorage';
 
 function generateTimestampStr(): string {
   const now = new Date();
@@ -47,20 +64,18 @@ async function triggerFileDownload(filename: string, dataObject: any) {
   });
 }
 
-/**
- * BOTÓN 1: Descarga EXCLUSIVAMENTE todas las configuraciones de todos los recuadros del sistema
- */
-export function downloadConfigBackup(
+export function buildConfigBackupPayload(
   centrales: Central[],
   workGroups: WorkGroup[],
   repairColumnMapping?: RepairColumnMapping,
-  customTables?: CustomTableSchema[]
-) {
-  const configBackup: SystemConfigBackup = {
+  customTables?: CustomTableSchema[],
+  userEmail?: string
+): SystemConfigBackup {
+  return {
     backupType: 'configuration',
-    version: '3.0.0',
+    version: '3.1.0',
     exportedAt: new Date().toISOString(),
-    description: 'Copia de seguridad de todas las configuraciones del sistema (Centrales, Grupos, Reglas, Zonas, Ajustes, Perfiles y Calidad)',
+    description: 'Copia de seguridad integral de todas las configuraciones del sistema (Centrales, Grupos, Claves Incoherentes, Reglas, Zonas, Afectaciones, Ajustes, Perfiles, Calidad y Operarios)',
     centrales,
     workGroups,
     repairColumnMapping,
@@ -68,10 +83,18 @@ export function downloadConfigBackup(
     ipZones: loadZones(),
     ipCableRules: loadCableRules(),
     cablePendingTasks: loadCablePendingTasks(),
+    cableAfectaciones: loadCableAfectaciones(),
     wordReportProfiles: loadWordReportProfiles(),
+    incoherentConfig: loadIncoherentConfig(userEmail),
     qualityCentros: loadCentrosTelefonicos(),
     qualityPlanes: loadPlanesCalidad(),
     qualityCustomization: loadQualityCustomization(),
+    operariosConfig: {
+      operarios: loadOperarios(),
+      reasons: loadAttendanceReasons(),
+      planConfig: loadOperariosPlanConfig(),
+      wordSettings: loadOperariosWordSettings()
+    },
     customTableDefinitions: customTables?.map(t => ({
       id: t.id,
       tableName: t.tableName,
@@ -82,6 +105,72 @@ export function downloadConfigBackup(
       createdDate: t.createdDate
     }))
   };
+}
+
+export function buildFullSystemBackupPayload(
+  centrales: Central[],
+  workGroups: WorkGroup[],
+  reports: DailyReport[],
+  repairRecords?: RepairRecord[],
+  customTables?: CustomTableSchema[],
+  repairColumnMapping?: RepairColumnMapping,
+  userEmail?: string
+): SystemDataBackup {
+  return {
+    backupType: 'full',
+    version: '3.1.0',
+    exportedAt: new Date().toISOString(),
+    description: 'Copia de seguridad integral completa (Todas las Configuraciones + Todo el Historial de los 4 Módulos)',
+    centrales,
+    workGroups,
+    reports,
+    repairRecords,
+    customTables,
+    repairColumnMapping,
+    reportSettings: loadReportSettings(),
+    ipZones: loadZones(),
+    ipCableRules: loadCableRules(),
+    cablePendingTasks: loadCablePendingTasks(),
+    cableAfectaciones: loadCableAfectaciones(),
+    wordReportProfiles: loadWordReportProfiles(),
+    incoherentConfig: loadIncoherentConfig(userEmail),
+    ipParsedData: loadParsedIpData() || undefined,
+    ipPrintedServices: loadPrintedServices(),
+    qualityCentros: loadCentrosTelefonicos(),
+    qualityPlanes: loadPlanesCalidad(),
+    qualityCustomization: loadQualityCustomization(),
+    qualityDailyRecords: loadQualityDailyRecords(),
+    operariosConfig: {
+      operarios: loadOperarios(),
+      reasons: loadAttendanceReasons(),
+      planConfig: loadOperariosPlanConfig(),
+      wordSettings: loadOperariosWordSettings()
+    },
+    operariosData: {
+      attendanceStore: loadAttendanceStore(),
+      attendanceNotesStore: loadAttendanceNotesStore(),
+      intReparadasUploadMeta: loadIntReparadasUploadMeta()
+    }
+  };
+}
+
+/**
+ * BOTÓN 1: Descarga EXCLUSIVAMENTE todas las configuraciones de todos los recuadros del sistema
+ */
+export function downloadConfigBackup(
+  centrales: Central[],
+  workGroups: WorkGroup[],
+  repairColumnMapping?: RepairColumnMapping,
+  customTables?: CustomTableSchema[],
+  userEmail?: string
+) {
+  const configBackup = buildConfigBackupPayload(
+    centrales,
+    workGroups,
+    repairColumnMapping,
+    customTables,
+    userEmail
+  );
 
   const timestamp = generateTimestampStr();
   triggerFileDownload(`copia_configuraciones_sistema_${timestamp}.json`, configBackup);
@@ -97,7 +186,7 @@ export function downloadHistoryBackup(
 ) {
   const historyBackup: SystemHistoryBackup = {
     backupType: 'history',
-    version: '3.0.0',
+    version: '3.1.0',
     exportedAt: new Date().toISOString(),
     description: 'Copia de seguridad de todo el historial de datos y registros acumulados de todos los recuadros del sistema',
     reports,
@@ -105,7 +194,12 @@ export function downloadHistoryBackup(
     ipParsedData: loadParsedIpData() || undefined,
     ipPrintedServices: loadPrintedServices(),
     customTablesData: customTables || [],
-    qualityDailyRecords: loadQualityDailyRecords()
+    qualityDailyRecords: loadQualityDailyRecords(),
+    operariosData: {
+      attendanceStore: loadAttendanceStore(),
+      attendanceNotesStore: loadAttendanceNotesStore(),
+      intReparadasUploadMeta: loadIntReparadasUploadMeta()
+    }
   };
 
   const timestamp = generateTimestampStr();
@@ -121,31 +215,18 @@ export function downloadJSONBackup(
   reports: DailyReport[],
   repairRecords?: RepairRecord[],
   customTables?: CustomTableSchema[],
-  repairColumnMapping?: RepairColumnMapping
+  repairColumnMapping?: RepairColumnMapping,
+  userEmail?: string
 ) {
-  const backupData: SystemDataBackup = {
-    backupType: 'full',
-    version: '3.0.0',
-    exportedAt: new Date().toISOString(),
-    description: 'Copia de seguridad integral completa (Configuraciones + Historial + Indicadores de Calidad)',
+  const backupData = buildFullSystemBackupPayload(
     centrales,
     workGroups,
     reports,
     repairRecords,
     customTables,
     repairColumnMapping,
-    reportSettings: loadReportSettings(),
-    ipZones: loadZones(),
-    ipCableRules: loadCableRules(),
-    cablePendingTasks: loadCablePendingTasks(),
-    wordReportProfiles: loadWordReportProfiles(),
-    ipParsedData: loadParsedIpData() || undefined,
-    ipPrintedServices: loadPrintedServices(),
-    qualityCentros: loadCentrosTelefonicos(),
-    qualityPlanes: loadPlanesCalidad(),
-    qualityCustomization: loadQualityCustomization(),
-    qualityDailyRecords: loadQualityDailyRecords()
-  };
+    userEmail
+  );
 
   const timestamp = generateTimestampStr();
   triggerFileDownload(`copia_completa_sistema_${timestamp}.json`, backupData);
@@ -165,6 +246,11 @@ export interface ParsedBackupResult {
     cablePendingTasksCount: number;
     hasParsedIp: boolean;
     printedServicesCount: number;
+    qualityCentrosCount?: number;
+    qualityDailyRecordsCount?: number;
+    afectacionesCount?: number;
+    operariosCount?: number;
+    hasIncoherentConfig?: boolean;
   };
 }
 
@@ -189,7 +275,7 @@ export function parseJSONBackupFile(file: File): Promise<ParsedBackupResult> {
 
         const normalizedData: SystemDataBackup = {
           backupType: detectedType,
-          version: parsed.version || '3.0.0',
+          version: parsed.version || '3.1.0',
           exportedAt: parsed.exportedAt || new Date().toISOString(),
           description: parsed.description,
           centrales: parsed.centrales,
@@ -197,18 +283,23 @@ export function parseJSONBackupFile(file: File): Promise<ParsedBackupResult> {
           reports: parsed.reports,
           repairRecords: parsed.repairRecords,
           customTables: parsed.customTables || parsed.customTablesData,
+          customTableDefinitions: parsed.customTableDefinitions,
           repairColumnMapping: parsed.repairColumnMapping,
           reportSettings: parsed.reportSettings,
           ipZones: parsed.ipZones,
           ipCableRules: parsed.ipCableRules,
           cablePendingTasks: parsed.cablePendingTasks,
+          cableAfectaciones: parsed.cableAfectaciones,
           wordReportProfiles: parsed.wordReportProfiles,
+          incoherentConfig: parsed.incoherentConfig,
           ipParsedData: parsed.ipParsedData,
           ipPrintedServices: parsed.ipPrintedServices,
           qualityCentros: parsed.qualityCentros,
           qualityPlanes: parsed.qualityPlanes,
           qualityCustomization: parsed.qualityCustomization,
-          qualityDailyRecords: parsed.qualityDailyRecords
+          qualityDailyRecords: parsed.qualityDailyRecords,
+          operariosConfig: parsed.operariosConfig,
+          operariosData: parsed.operariosData
         };
 
         const summary = {
@@ -223,7 +314,10 @@ export function parseJSONBackupFile(file: File): Promise<ParsedBackupResult> {
           hasParsedIp: Boolean(normalizedData.ipParsedData && normalizedData.ipParsedData.consolidatedRows?.length > 0),
           printedServicesCount: normalizedData.ipPrintedServices ? Object.keys(normalizedData.ipPrintedServices).length : 0,
           qualityCentrosCount: Array.isArray(normalizedData.qualityCentros) ? normalizedData.qualityCentros.length : 0,
-          qualityDailyRecordsCount: Array.isArray(normalizedData.qualityDailyRecords) ? normalizedData.qualityDailyRecords.length : 0
+          qualityDailyRecordsCount: Array.isArray(normalizedData.qualityDailyRecords) ? normalizedData.qualityDailyRecords.length : 0,
+          afectacionesCount: Array.isArray(normalizedData.cableAfectaciones) ? normalizedData.cableAfectaciones.length : 0,
+          operariosCount: Array.isArray(normalizedData.operariosConfig?.operarios) ? normalizedData.operariosConfig!.operarios.length : 0,
+          hasIncoherentConfig: Boolean(normalizedData.incoherentConfig)
         };
 
         // Basic sanity check: at least something should exist
@@ -232,12 +326,19 @@ export function parseJSONBackupFile(file: File): Promise<ParsedBackupResult> {
           summary.workGroupsCount > 0 ||
           summary.reportsCount > 0 ||
           summary.repairRecordsCount > 0 ||
+          summary.hasSettings ||
           summary.hasZones ||
           summary.hasRules ||
           summary.cablePendingTasksCount > 0 ||
           summary.hasParsedIp ||
           summary.qualityCentrosCount > 0 ||
-          summary.qualityDailyRecordsCount > 0;
+          summary.qualityDailyRecordsCount > 0 ||
+          Boolean(summary.afectacionesCount) ||
+          Boolean(summary.operariosCount) ||
+          Boolean(summary.hasIncoherentConfig) ||
+          Boolean(normalizedData.repairColumnMapping) ||
+          Boolean(normalizedData.operariosConfig) ||
+          Boolean(normalizedData.operariosData);
 
         if (!hasContent) {
           return reject(new Error('El archivo JSON no contiene datos reconocibles de configuración ni de historial.'));

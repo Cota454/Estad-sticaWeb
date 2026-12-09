@@ -136,7 +136,13 @@ export interface CustomTableSchema {
   data: Record<string, any>[]; // Processed rows
 }
 
-import { ZoneConfig, CableClassificationRules, IpCableExcelParseResult, CablePendingTask } from './types/ipCablesTypes';
+import {
+  ZoneConfig,
+  CableClassificationRules,
+  IpCableExcelParseResult,
+  CablePendingTask,
+  CableAfectacion
+} from './types/ipCablesTypes';
 import { PrintedRecord } from './utils/ipCablesStorage';
 import {
   CentroTelefonicoConfig,
@@ -144,6 +150,28 @@ import {
   QualityDailyRecord,
   QualityCustomization
 } from './types/qualityIndicators';
+import {
+  Operario,
+  AttendanceReason,
+  OperariosAttendanceStore,
+  OperariosAttendanceNotesStore,
+  OperariosPlanConfig,
+  OperariosWordSettings,
+  IntReparadasUploadMeta
+} from './types/operarios';
+
+export interface OperariosConfigBackupPayload {
+  operarios: Operario[];
+  reasons: AttendanceReason[];
+  planConfig: OperariosPlanConfig;
+  wordSettings: OperariosWordSettings;
+}
+
+export interface OperariosDataBackupPayload {
+  attendanceStore: OperariosAttendanceStore;
+  attendanceNotesStore: OperariosAttendanceNotesStore;
+  intReparadasUploadMeta: IntReparadasUploadMeta | null;
+}
 
 export interface SystemConfigBackup {
   backupType: 'configuration';
@@ -157,10 +185,13 @@ export interface SystemConfigBackup {
   ipZones?: ZoneConfig[];
   ipCableRules?: CableClassificationRules;
   cablePendingTasks?: CablePendingTask[];
+  cableAfectaciones?: CableAfectacion[];
   wordReportProfiles?: WordReportProfile[];
+  incoherentConfig?: IncoherentAuditConfig;
   qualityCentros?: CentroTelefonicoConfig[];
   qualityPlanes?: Record<string, IndicadorPlanConfig>;
   qualityCustomization?: QualityCustomization;
+  operariosConfig?: OperariosConfigBackupPayload;
   customTableDefinitions?: Array<{
     id: string;
     tableName: string;
@@ -183,6 +214,7 @@ export interface SystemHistoryBackup {
   ipPrintedServices?: Record<string, PrintedRecord>;
   customTablesData?: CustomTableSchema[];
   qualityDailyRecords?: QualityDailyRecord[];
+  operariosData?: OperariosDataBackupPayload;
 }
 
 export interface SystemDataBackup {
@@ -200,13 +232,18 @@ export interface SystemDataBackup {
   ipZones?: ZoneConfig[];
   ipCableRules?: CableClassificationRules;
   cablePendingTasks?: CablePendingTask[];
+  cableAfectaciones?: CableAfectacion[];
   wordReportProfiles?: WordReportProfile[];
+  incoherentConfig?: IncoherentAuditConfig;
   ipParsedData?: IpCableExcelParseResult;
   ipPrintedServices?: Record<string, PrintedRecord>;
   qualityCentros?: CentroTelefonicoConfig[];
   qualityPlanes?: Record<string, IndicadorPlanConfig>;
   qualityCustomization?: QualityCustomization;
   qualityDailyRecords?: QualityDailyRecord[];
+  operariosConfig?: OperariosConfigBackupPayload;
+  operariosData?: OperariosDataBackupPayload;
+  customTableDefinitions?: SystemConfigBackup['customTableDefinitions'];
 }
 
 export type PortalModuleId = 'report_analysis' | 'ip_analysis' | 'repairs_analysis' | 'operarios';

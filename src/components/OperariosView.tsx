@@ -45,6 +45,7 @@ import {
   Operario,
   AttendanceReason,
   OperariosAttendanceStore,
+  OperariosAttendanceNotesStore,
   OperariosPlanConfig,
   OperariosWordSettings,
   OperariosPdfSectionsConfig,
@@ -59,6 +60,9 @@ import {
   loadAttendanceStore,
   loadAttendanceStoreAsync,
   saveAttendanceStore,
+  loadAttendanceNotesStore,
+  loadAttendanceNotesStoreAsync,
+  saveAttendanceNotesStore,
   loadOperariosPlanConfig,
   saveOperariosPlanConfig,
   loadIntReparadasUploadMeta,
@@ -69,6 +73,8 @@ import {
   getLocalPcTodayStr,
   computeOperariosReport,
   extractIntReparadasRows,
+  cleanCodeWhitespace,
+  normalizeOperarioCodeForMatch,
   MONTH_NAMES_FULL_ES
 } from '../utils/operariosAnalyzer';
 import { buildOperariosPdfBlob } from '../utils/operariosPdfGenerator';
@@ -176,10 +182,21 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
   const [operarios, setOperarios] = useState<Operario[]>(() => loadOperarios());
   const [reasons, setReasons] = useState<AttendanceReason[]>(() => loadAttendanceReasons());
   const [attendanceStore, setAttendanceStore] = useState<OperariosAttendanceStore>(() => loadAttendanceStore());
+  const [attendanceNotesStore, setAttendanceNotesStore] = useState<OperariosAttendanceNotesStore>(() => loadAttendanceNotesStore());
   const [planConfig, setPlanConfig] = useState<OperariosPlanConfig>(() => loadOperariosPlanConfig());
   const [wordSettings, setWordSettings] = useState<OperariosWordSettings>(() => loadOperariosWordSettings());
 
-  // Sync from IndexedDB if needed
+  // Modal state for "Otros Motivos" daily written reason
+  const [otherReasonModal, setOtherReasonModal] = useState<{
+    operarioId: string;
+    operarioName: string;
+    dateStr: string;
+    headerLabel: string;
+    noteText: string;
+    error: string | null;
+  } | null>(null);
+
+  // Sync from IndexedDB and react to full-system backup imports
   useEffect(() => {
     let mounted = true;
     loadAttendanceStoreAsync().then(store => {
@@ -187,7 +204,25 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
         setAttendanceStore(prev => (Object.keys(prev).length === 0 ? store : prev));
       }
     });
-    return () => { mounted = false; };
+    loadAttendanceNotesStoreAsync().then(notes => {
+      if (mounted && notes && Object.keys(notes).length > 0) {
+        setAttendanceNotesStore(prev => (Object.keys(prev).length === 0 ? notes : prev));
+      }
+    });
+
+    const handleBackupSync = () => {
+      setOperarios(loadOperarios());
+      setReasons(loadAttendanceReasons());
+      setAttendanceStore(loadAttendanceStore());
+      setAttendanceNotesStore(loadAttendanceNotesStore());
+      setPlanConfig(loadOperariosPlanConfig());
+      setWordSettings(loadOperariosWordSettings());
+    };
+    window.addEventListener('telecomstat_backup_imported', handleBackupSync);
+    return () => {
+      mounted = false;
+      window.removeEventListener('telecomstat_backup_imported', handleBackupSync);
+    };
   }, []);
 
   // Batch mark working day selector
@@ -229,11 +264,12 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
       operarios,
       reasons,
       attendanceStore,
+      attendanceNotesStore,
       monthKey: selectedMonth,
       planConfig,
       repairRecords
     });
-  }, [operarios, reasons, attendanceStore, selectedMonth, planConfig, repairRecords]);
+  }, [operarios, reasons, attendanceStore, attendanceNotesStore, selectedMonth, planConfig, repairRecords]);
 
   // Unlocked working days in the selected month (for batch action)
   const unlockedWorkDays = useMemo(() => {
@@ -278,11 +314,28 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
   };
 
   // --- Attendance handlers ---
-  const handleCellChange = (operarioId: string, dateStr: string, reasonId: string) => {
+  const openOtherReasonPrompt = (op: Operario, dateStr: string, headerLabel: string) => {
+    const existingNote = attendanceNotesStore[selectedMonth]?.[op.id]?.[dateStr] || '';
+    setOtherReasonModal({
+      operarioId: op.id,
+      operarioName: `${op.name} (${op.code})`,
+      dateStr,
+      headerLabel,
+      noteText: existingNote,
+      error: null
+    });
+  };
+
+  const handleCellChange = (op: Operario, dateStr: string, headerLabel: string, reasonId: string) => {
+    if (reasonId === 'reason_other') {
+      openOtherReasonPrompt(op, dateStr, headerLabel);
+      return;
+    }
+
     setAttendanceStore(prev => {
       const next: OperariosAttendanceStore = { ...prev };
       const monthBlock = { ...(next[selectedMonth] || {}) };
-      const opBlock = { ...(monthBlock[operarioId] || {}) };
+      const opBlock = { ...(monthBlock[op.id] || {}) };
 
       if (!reasonId) {
         delete opBlock[dateStr];
@@ -290,11 +343,62 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
         opBlock[dateStr] = reasonId;
       }
 
+      monthBlock[op.id] = opBlock;
+      next[selectedMonth] = monthBlock;
+      saveAttendanceStore(next);
+      return next;
+    });
+
+    // Clear any stale custom note if switching away from Otros Motivos
+    if (attendanceNotesStore[selectedMonth]?.[op.id]?.[dateStr]) {
+      setAttendanceNotesStore(prev => {
+        const next: OperariosAttendanceNotesStore = { ...prev };
+        const monthBlock = { ...(next[selectedMonth] || {}) };
+        const opNotes = { ...(monthBlock[op.id] || {}) };
+        delete opNotes[dateStr];
+        monthBlock[op.id] = opNotes;
+        next[selectedMonth] = monthBlock;
+        saveAttendanceNotesStore(next);
+        return next;
+      });
+    }
+  };
+
+  const handleSaveOtherReasonNote = (e: React.FormEvent) => {
+    e.preventDefault();
+    if (!otherReasonModal) return;
+    const trimmed = otherReasonModal.noteText.trim();
+    if (!trimmed) {
+      setOtherReasonModal(prev => (prev ? { ...prev, error: 'Por favor escriba el motivo por el cual no pudo trabajar ese día.' } : null));
+      return;
+    }
+
+    const { operarioId, operarioName, dateStr, headerLabel } = otherReasonModal;
+
+    setAttendanceStore(prev => {
+      const next: OperariosAttendanceStore = { ...prev };
+      const monthBlock = { ...(next[selectedMonth] || {}) };
+      const opBlock = { ...(monthBlock[operarioId] || {}) };
+      opBlock[dateStr] = 'reason_other';
       monthBlock[operarioId] = opBlock;
       next[selectedMonth] = monthBlock;
       saveAttendanceStore(next);
       return next;
     });
+
+    setAttendanceNotesStore(prev => {
+      const next: OperariosAttendanceNotesStore = { ...prev };
+      const monthBlock = { ...(next[selectedMonth] || {}) };
+      const opNotes = { ...(monthBlock[operarioId] || {}) };
+      opNotes[dateStr] = trimmed;
+      monthBlock[operarioId] = opNotes;
+      next[selectedMonth] = monthBlock;
+      saveAttendanceNotesStore(next);
+      return next;
+    });
+
+    setOtherReasonModal(null);
+    showToast('success', `Motivo guardado para ${operarioName} el día ${headerLabel}.`);
   };
 
   const handleMarkAllWorkingForDay = (onlyEmpty: boolean) => {
@@ -415,23 +519,24 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
     e.preventDefault();
     setOpFormError(null);
 
-    const name = opNameInput.trim();
-    const code = opCodeInput.trim();
+    const name = cleanCodeWhitespace(opNameInput);
+    const code = cleanCodeWhitespace(opCodeInput);
+    const normalizedCode = normalizeOperarioCodeForMatch(code);
 
     if (!name) {
       setOpFormError('El nombre del operario es obligatorio.');
       return;
     }
-    if (!code) {
-      setOpFormError('El código del operario es obligatorio (debe coincidir exactamente con Despachador en Excel).');
+    if (!normalizedCode) {
+      setOpFormError('El código del operario es obligatorio y no puede contener solo espacios en blanco.');
       return;
     }
 
     const duplicateCode = operarios.some(
-      o => o.code.trim() === code && o.id !== editingOpId
+      o => normalizeOperarioCodeForMatch(o.code) === normalizedCode && o.id !== editingOpId
     );
     if (duplicateCode) {
-      setOpFormError(`Ya existe otro operario registrado con el código exacto "${code}".`);
+      setOpFormError(`Ya existe otro operario registrado con el código "${code}" (comparación validando espacios en blanco).`);
       return;
     }
 
@@ -743,7 +848,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
               </div>
             ) : (
               <span className="text-amber-300">
-                No se detectó archivo Excel IntReparadas cargado en el 3er recuadro (3. Análisis de Reparadas). Súbalo allí para cruzar Despachador, Fecha de Cierre y Teléfono/Servicio.
+                No se detectó archivo Excel IntReparadas cargado en el 3er recuadro (3. Análisis de Reparadas). Súbalo allí o desde el inicio para cruzar Despachador, Fecha Cierre y Teléfono/Servicio.
               </span>
             )}
 
@@ -1017,6 +1122,9 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                                 const selectedReason = currentReasonId ? reasonById.get(currentReasonId) : undefined;
                                 const colorMeta = selectedReason ? getColorMeta(selectedReason.color) : null;
                                 const conflictCount = opConflicts?.get(day.dateStr) || 0;
+                                const savedNote = currentReasonId === 'reason_other'
+                                  ? (attendanceNotesStore[selectedMonth]?.[op.id]?.[day.dateStr] || '')
+                                  : '';
 
                                 return (
                                   <td
@@ -1030,7 +1138,11 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                                       {selectedReason && colorMeta ? (
                                         <span
                                           className={`inline-flex items-center justify-center w-6 h-6 rounded-md border shrink-0 ${colorMeta.chipClass}`}
-                                          title={`${selectedReason.name}: ${selectedReason.description}`}
+                                          title={
+                                            savedNote
+                                              ? `${selectedReason.name}: "${savedNote}"`
+                                              : `${selectedReason.name}: ${selectedReason.description}`
+                                          }
                                         >
                                           <OperarioReasonIcon iconKey={selectedReason.iconKey} className="w-3.5 h-3.5" />
                                         </span>
@@ -1043,7 +1155,8 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                                       <select
                                         value={currentReasonId}
                                         aria-label={`${op.name} ${day.headerLabel}`}
-                                        onChange={(e) => handleCellChange(op.id, day.dateStr, e.target.value)}
+                                        onChange={(e) => handleCellChange(op, day.dateStr, day.headerLabel, e.target.value)}
+                                        title={savedNote ? `Motivo: ${savedNote}` : undefined}
                                         className="w-full min-w-[74px] bg-slate-950 border border-slate-700/80 hover:border-slate-600 rounded-md px-1.5 py-1 text-[11px] text-slate-100 focus:outline-none focus:border-sky-500 cursor-pointer"
                                       >
                                         <option value="">--</option>
@@ -1053,6 +1166,17 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                                           </option>
                                         ))}
                                       </select>
+
+                                      {currentReasonId === 'reason_other' && (
+                                        <button
+                                          type="button"
+                                          onClick={() => openOtherReasonPrompt(op, day.dateStr, day.headerLabel)}
+                                          className="p-1 rounded-md bg-amber-500/15 border border-amber-500/40 text-amber-300 hover:bg-amber-500/25 shrink-0 cursor-pointer"
+                                          title={savedNote ? `Motivo: "${savedNote}" (clic para editar)` : 'Escribir motivo'}
+                                        >
+                                          <Edit2 className="w-3 h-3" />
+                                        </button>
+                                      )}
 
                                       {conflictCount > 0 && (
                                         <span
@@ -1119,7 +1243,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                   <span>Gestión de Operarios</span>
                 </h2>
                 <p className="text-xs text-slate-400 mt-1">
-                  El <strong>Código</strong> debe coincidir exactamente con la columna <strong>Despachador</strong> del archivo Excel <em>IntReparadas</em>.
+                  El <strong>Código</strong> se cruza contra la columna <strong>Despachador</strong> del archivo Excel <em>IntReparadas</em> validando automáticamente los espacios en blanco.
                 </p>
               </div>
 
@@ -1734,7 +1858,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                     <span>Vista Previa del Informe Ejecutivo — {formatMonthLabel(selectedMonth)}</span>
                   </h2>
                   <p className="text-xs text-slate-400 mt-0.5 font-mono tabular-nums">
-                    Plan diario: {dailyPlan} · Base: {planConfig.planBasis === 'attendance' ? 'Asistencia (Trabajando)' : 'Fecha de Cierre (Excel)'} · Reg. IntReparadas: {excelRowsInMonth}
+                    Plan diario: {dailyPlan} · Base: {planConfig.planBasis === 'attendance' ? 'Asistencia (Trabajando)' : 'Fecha Cierre (Excel)'} · Reg. IntReparadas: {excelRowsInMonth}
                   </p>
                 </div>
 
@@ -2042,7 +2166,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                       </div>
                       {showProdNotes && (
                         <p className="text-[11px] italic text-slate-500">
-                          Nota Metodológica: "Días Trabajado" cuenta fechas únicas en Fecha de Cierre (cruce exacto Código = Despachador). "Rep. Efectivas" suma los trabajos en Teléfono/Servicio. "Diferencia" se destaca en verde (&gt; 0) y rojo suave (&lt; 0).
+                          Nota Metodológica: "Días Trabajado" cuenta fechas únicas en Fecha Cierre (cruce exacto Código = Despachador). "Rep. Efectivas" suma los trabajos en Teléfono/Servicio. "Diferencia" se destaca en verde (&gt; 0) y rojo suave (&lt; 0).
                         </p>
                       )}
                     </div>
@@ -2088,15 +2212,22 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                                       <span className="text-emerald-700">Asistencia regular sin novedades.</span>
                                     ) : (
                                       <div className="space-y-1">
-                                        {row.justificaciones.map(j => (
-                                          <div key={j.reasonId}>
-                                            <strong>• {j.reasonName}</strong> ({j.count}d):{' '}
-                                            <span className="text-sky-700 font-mono">
-                                              {j.dates.map(d => d.slice(8) + '/' + d.slice(5, 7)).join(', ')}
-                                            </span>
-                                            {j.description && <span className="text-slate-500"> — {j.description}</span>}
-                                          </div>
-                                        ))}
+                                        {row.justificaciones.map(j => {
+                                          const notesMap = j.customNotesByDate || {};
+                                          const hasNotes = Object.keys(notesMap).length > 0;
+                                          return (
+                                            <div key={j.reasonId}>
+                                              <strong>• {j.reasonName}</strong> ({j.count}d):{' '}
+                                              <span className="text-sky-700 font-mono">
+                                                {j.dates.map(d => {
+                                                  const shortD = d.slice(8) + '/' + d.slice(5, 7);
+                                                  return notesMap[d] ? `${shortD} ("${notesMap[d]}")` : shortD;
+                                                }).join(', ')}
+                                              </span>
+                                              {!hasNotes && j.description && <span className="text-slate-500"> — {j.description}</span>}
+                                            </div>
+                                          );
+                                        })}
                                         {hasUnjust && (
                                           <div className="text-rose-700 font-semibold">
                                             • Ausencia Injustificada ({row.ausenciasInjustificadas}d):{' '}
@@ -2327,7 +2458,7 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                         <p className="text-[11px] italic text-slate-500">
                           Nota Metodológica: Clasificación según "Demora en Días": 1 día (&lt; 2), 3 días (&lt; 4, 2 a 3 días) y +3 días (&gt; 3).{' '}
                           {centralDemoraAfectacionData.afectacionCols.length > 0
-                            ? `Las columnas de Afectaciones (${centralDemoraAfectacionData.afectacionCols.map(c => c.label).join(', ')}) cuentan las reparaciones cuya Fecha de Cierre cae dentro del intervalo configurado en el Módulo 2.`
+                            ? `Las columnas de Afectaciones (${centralDemoraAfectacionData.afectacionCols.map(c => c.label).join(', ')}) cuentan las reparaciones cuya columna "Fecha Cierre" cae dentro del intervalo configurado en el Módulo 2.`
                             : 'No hay afectaciones con rango de fechas activo configuradas actualmente en el Módulo 2.'}
                         </p>
                       )}
@@ -2337,6 +2468,79 @@ export const OperariosView: React.FC<OperariosViewProps> = ({
                   );
                 })()}
               </div>
+            </div>
+          </div>
+        )}
+
+        {/* Modal Prompt for "Otros Motivos" written explanation */}
+        {otherReasonModal && (
+          <div className="fixed inset-0 z-50 bg-slate-950/80 backdrop-blur-sm flex items-center justify-center p-4">
+            <div className="bg-slate-900 border border-slate-700 rounded-2xl max-w-md w-full shadow-2xl overflow-hidden">
+              <div className="px-5 py-4 border-b border-slate-800 flex items-center justify-between gap-3">
+                <div className="flex items-center gap-2.5 min-w-0">
+                  <span className="inline-flex items-center justify-center w-8 h-8 rounded-lg border bg-amber-500/15 border-amber-500/40 text-amber-300 shrink-0">
+                    <FileText className="w-4 h-4" />
+                  </span>
+                  <div className="min-w-0">
+                    <h3 className="text-sm font-bold text-white truncate">Otros Motivos — Justificación</h3>
+                    <p className="text-[11px] text-slate-400 truncate font-mono">
+                      {otherReasonModal.operarioName} · {otherReasonModal.headerLabel} ({otherReasonModal.dateStr})
+                    </p>
+                  </div>
+                </div>
+                <button
+                  type="button"
+                  onClick={() => setOtherReasonModal(null)}
+                  className="p-1.5 text-slate-400 hover:text-white hover:bg-slate-800 rounded-lg cursor-pointer"
+                  aria-label="Cerrar"
+                >
+                  <X className="w-4 h-4" />
+                </button>
+              </div>
+
+              <form onSubmit={handleSaveOtherReasonNote} className="p-5 space-y-4">
+                <div>
+                  <label htmlFor="otros-motivos-textarea" className="block text-xs font-semibold text-slate-200 mb-1.5">
+                    Escriba el motivo por el cual no pudo trabajar este día:
+                  </label>
+                  <textarea
+                    id="otros-motivos-textarea"
+                    autoFocus
+                    rows={4}
+                    value={otherReasonModal.noteText}
+                    onChange={(e) =>
+                      setOtherReasonModal(prev =>
+                        prev ? { ...prev, noteText: e.target.value, error: null } : null
+                      )
+                    }
+                    placeholder="Ej. Cita médica especializada, gestión familiar urgente, apoyo a brigada externa..."
+                    className="w-full px-3 py-2.5 bg-slate-950 border border-slate-700 rounded-xl text-xs text-white placeholder:text-slate-500 focus:outline-none focus:border-amber-400"
+                  />
+                  {otherReasonModal.error && (
+                    <p className="text-xs text-rose-400 mt-1.5 flex items-center gap-1.5">
+                      <AlertCircle className="w-3.5 h-3.5 shrink-0" />
+                      <span>{otherReasonModal.error}</span>
+                    </p>
+                  )}
+                </div>
+
+                <div className="flex items-center justify-end gap-2.5 pt-1">
+                  <button
+                    type="button"
+                    onClick={() => setOtherReasonModal(null)}
+                    className="px-4 py-2 bg-slate-800 hover:bg-slate-700 text-slate-200 rounded-xl text-xs font-semibold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    Cancelar
+                  </button>
+                  <button
+                    type="submit"
+                    className="flex items-center gap-1.5 px-4 py-2 bg-amber-600 hover:bg-amber-500 text-white rounded-xl text-xs font-bold transition-colors whitespace-nowrap shrink-0 cursor-pointer"
+                  >
+                    <Check className="w-3.5 h-3.5" />
+                    <span>Guardar Motivo</span>
+                  </button>
+                </div>
+              </form>
             </div>
           </div>
         )}

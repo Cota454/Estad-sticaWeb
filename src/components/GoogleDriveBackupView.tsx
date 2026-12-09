@@ -49,9 +49,9 @@ import {
   parseJSONBackupFile,
   downloadJSONBackup,
   downloadConfigBackup,
-  downloadHistoryBackup
+  downloadHistoryBackup,
+  buildFullSystemBackupPayload
 } from '../utils/exportUtils';
-import { loadZones, loadCableRules, loadParsedIpData, loadPrintedServices } from '../utils/ipCablesStorage';
 
 // Memory cache for mock backups in preview mode
 const mockBackupStore = new Map<string, SystemDataBackup>();
@@ -271,20 +271,15 @@ export const GoogleDriveBackupView: React.FC<GoogleDriveBackupViewProps> = ({
     setIsUploading(true);
     setStatusMessage(null);
 
-    const backupPayload: SystemDataBackup = {
-      version: '3.0.0',
-      exportedAt: new Date().toISOString(),
+    const backupPayload: SystemDataBackup = buildFullSystemBackupPayload(
       centrales,
       workGroups,
       reports,
       repairRecords,
       customTables,
       repairColumnMapping,
-      ipZones: loadZones(),
-      ipCableRules: loadCableRules(),
-      ipParsedData: loadParsedIpData() || undefined,
-      ipPrintedServices: loadPrintedServices()
-    };
+      currentUser?.email
+    );
 
     try {
       if (currentUser.accessToken.includes('simulated') || currentUser.accessToken.includes('preview')) {
@@ -549,7 +544,11 @@ export const GoogleDriveBackupView: React.FC<GoogleDriveBackupViewProps> = ({
                 </div>
                 <div className="flex items-center gap-1.5">
                   <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
-                  <span>Mapeo de columnas de importación Excel</span>
+                  <span>Mapeo Excel, <strong>Claves Incoherentes</strong> y Calidad</span>
+                </div>
+                <div className="flex items-center gap-1.5">
+                  <span className="w-1.5 h-1.5 rounded-full bg-indigo-400"></span>
+                  <span><strong>Afectaciones</strong>, Operarios, Motivos y Membrete PDF</span>
                 </div>
               </div>
             </div>
@@ -558,7 +557,7 @@ export const GoogleDriveBackupView: React.FC<GoogleDriveBackupViewProps> = ({
               {/* Botón 1: Descargar Solo Configuraciones */}
               <button
                 id="btn-download-config-backup"
-                onClick={() => downloadConfigBackup(centrales, workGroups, repairColumnMapping, customTables)}
+                onClick={() => downloadConfigBackup(centrales, workGroups, repairColumnMapping, customTables, currentUser?.email)}
                 className="w-full inline-flex items-center justify-center space-x-2 bg-indigo-600 hover:bg-indigo-500 text-white font-extrabold text-xs px-4 py-3 rounded-xl transition-all shadow-lg shadow-indigo-600/30 border border-indigo-400/30 active:scale-[0.98]"
                 title="Descargar archivo JSON con todas las configuraciones del sistema para todos los recuadros"
               >
@@ -696,7 +695,7 @@ export const GoogleDriveBackupView: React.FC<GoogleDriveBackupViewProps> = ({
 
               <div className="flex items-center gap-2">
                 <button
-                  onClick={() => downloadJSONBackup(centrales, workGroups, reports, repairRecords, customTables, repairColumnMapping)}
+                  onClick={() => downloadJSONBackup(centrales, workGroups, reports, repairRecords, customTables, repairColumnMapping, currentUser?.email)}
                   className="flex-1 inline-flex items-center justify-center space-x-1 bg-slate-800 hover:bg-slate-700 text-white font-bold text-xs py-2 px-2.5 rounded-xl border border-slate-700 transition-colors"
                   title="Descargar copia integral completa"
                 >

@@ -47,6 +47,12 @@ export interface AttendanceReason {
  */
 export type OperariosAttendanceStore = Record<string, Record<string, Record<string, string>>>;
 
+/**
+ * Custom written reasons per day (primarily for 'reason_other' / Otros Motivos):
+ * [monthKey 'YYYY-MM'][operarioId][dateStr 'YYYY-MM-DD'] = noteText
+ */
+export type OperariosAttendanceNotesStore = Record<string, Record<string, Record<string, string>>>;
+
 export interface OperariosPlanConfig {
   mode: 'preset' | 'custom';
   presetValue: number; // 5..15
@@ -67,6 +73,7 @@ export interface OperarioJustificationDetail {
   kind: AttendanceReasonKind;
   count: number;
   dates: string[]; // YYYY-MM-DD sorted
+  customNotesByDate?: Record<string, string>;
 }
 
 export interface OperarioConflictItem {
@@ -109,6 +116,15 @@ export const DEFAULT_ATTENDANCE_REASONS: AttendanceReason[] = [
     color: 'rose',
     isDefault: true,
     kind: 'unjustified'
+  },
+  {
+    id: 'reason_other',
+    name: 'Otros Motivos',
+    description: 'Motivo específico redactado manualmente para el día seleccionado.',
+    iconKey: 'file-text',
+    color: 'amber',
+    isDefault: true,
+    kind: 'justified'
   }
 ];
 

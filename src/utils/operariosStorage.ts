@@ -1,7 +1,9 @@
 import {
   Operario,
+  OperarioIconKey,
   AttendanceReason,
   OperariosAttendanceStore,
+  OperariosAttendanceNotesStore,
   OperariosPlanConfig,
   IntReparadasUploadMeta,
   OperariosWordSettings,
@@ -16,10 +18,18 @@ const KEYS = {
   OPERARIOS: 'noc_operarios_list_v1',
   REASONS: 'noc_operarios_reasons_v1',
   ATTENDANCE: 'noc_operarios_attendance_v1',
+  ATTENDANCE_NOTES: 'noc_operarios_attendance_notes_v1',
   PLAN: 'noc_operarios_plan_v1',
   REPARADAS_META: 'noc_int_reparadas_meta_v1',
   WORD_SETTINGS: 'noc_operarios_word_settings_v1'
 };
+
+const ALL_OPERARIO_ICONS: OperarioIconKey[] = [
+  'file-text', 'alert-circle', 'calendar-off', 'clock', 'umbrella', 'home',
+  'heart-pulse', 'stethoscope', 'plane', 'graduation-cap', 'shield-alert', 'truck',
+  'coffee', 'wrench', 'award', 'car', 'phone-off', 'sun', 'star', 'hammer',
+  'briefcase', 'user-x'
+];
 
 export function loadOperarios(): Operario[] {
   try {
@@ -49,12 +59,22 @@ export function loadAttendanceReasons(): AttendanceReason[] {
     if (raw) {
       const parsed = JSON.parse(raw);
       if (Array.isArray(parsed) && parsed.length > 0) {
-        // Ensure the two required default options always exist
+        // Ensure the three required default options always exist without icon collisions
         const hasWorking = parsed.some((r: AttendanceReason) => r.id === 'reason_working');
         const hasUnjust = parsed.some((r: AttendanceReason) => r.id === 'reason_unjustified');
+        const hasOther = parsed.some((r: AttendanceReason) => r.id === 'reason_other');
         const merged = [...parsed];
         if (!hasWorking) merged.unshift(DEFAULT_ATTENDANCE_REASONS[0]);
         if (!hasUnjust) merged.splice(1, 0, DEFAULT_ATTENDANCE_REASONS[1]);
+        if (!hasOther) {
+          const usedIcons = new Set(merged.map((r: AttendanceReason) => r.iconKey));
+          const otherBase = DEFAULT_ATTENDANCE_REASONS[2];
+          const chosenIcon = usedIcons.has(otherBase.iconKey)
+            ? (ALL_OPERARIO_ICONS.find(ic => !usedIcons.has(ic)) || otherBase.iconKey)
+            : otherBase.iconKey;
+          const insertIdx = Math.min(2, merged.length);
+          merged.splice(insertIdx, 0, { ...otherBase, iconKey: chosenIcon });
+        }
         return merged;
       }
     }
@@ -103,6 +123,38 @@ export function saveAttendanceStore(store: OperariosAttendanceStore): void {
     console.warn('localStorage attendance save warning:', e);
   }
   setIdbItem(KEYS.ATTENDANCE, store).catch(() => {});
+}
+
+export function loadAttendanceNotesStore(): OperariosAttendanceNotesStore {
+  try {
+    const raw = localStorage.getItem(KEYS.ATTENDANCE_NOTES);
+    if (raw) {
+      const parsed = JSON.parse(raw);
+      if (parsed && typeof parsed === 'object') return parsed;
+    }
+  } catch (e) {
+    console.warn('Error loading attendance notes store:', e);
+  }
+  return {};
+}
+
+export async function loadAttendanceNotesStoreAsync(): Promise<OperariosAttendanceNotesStore> {
+  try {
+    const fromIdb = await getIdbItem<OperariosAttendanceNotesStore>(KEYS.ATTENDANCE_NOTES);
+    if (fromIdb && typeof fromIdb === 'object') return fromIdb;
+  } catch {
+    // fallback to localStorage
+  }
+  return loadAttendanceNotesStore();
+}
+
+export function saveAttendanceNotesStore(store: OperariosAttendanceNotesStore): void {
+  try {
+    localStorage.setItem(KEYS.ATTENDANCE_NOTES, JSON.stringify(store));
+  } catch (e) {
+    console.warn('localStorage attendance notes save warning:', e);
+  }
+  setIdbItem(KEYS.ATTENDANCE_NOTES, store).catch(() => {});
 }
 
 export function loadOperariosPlanConfig(): OperariosPlanConfig {

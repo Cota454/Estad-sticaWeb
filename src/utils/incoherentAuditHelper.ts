@@ -3,6 +3,11 @@ import { getStorageKey } from '../data/mockData';
 import { getIdbItem, setIdbItem } from './indexedDbStorage';
 import * as XLSX from 'xlsx-js-style';
 import { saveXlsxWorkbook } from './fileDownloadHelper';
+import {
+  cleanCodeWhitespace,
+  normalizeOperarioCodeForMatch,
+  matchesNormalizedSearchTerm
+} from './operariosAnalyzer';
 
 const INCOHERENT_CONFIG_STORAGE_KEY = 'telecom_incoherent_audit_config_v1';
 
@@ -328,11 +333,15 @@ export function detectIncoherentEvents(
           if (filterDateFrom && eventDate < filterDateFrom) continue;
           if (filterDateTo && eventDate > filterDateTo) continue;
 
-          const tech1 = visit1.technician || 'Sin Técnico 1';
-          const tech2 = visit2.technician || 'Sin Técnico 2';
+          const tech1 = cleanCodeWhitespace(visit1.technician) || 'Sin Técnico 1';
+          const tech2 = cleanCodeWhitespace(visit2.technician) || 'Sin Técnico 2';
 
-          // Filter by affected technician (tech 1) or tech 2
-          if (techFilter !== 'all' && tech1 !== techFilter && tech2 !== techFilter) {
+          // Filter by affected technician (tech 1) or tech 2 (ignoring extra/internal whitespace)
+          if (
+            techFilter !== 'all' &&
+            normalizeOperarioCodeForMatch(tech1) !== normalizeOperarioCodeForMatch(techFilter) &&
+            normalizeOperarioCodeForMatch(tech2) !== normalizeOperarioCodeForMatch(techFilter)
+          ) {
             continue;
           }
 
@@ -344,18 +353,17 @@ export function detectIncoherentEvents(
           const sNum = (visit1.serviceNumber || visit2.serviceNumber || '').trim();
           const sharedFolio = extractRecordFolio(visit1) || extractRecordFolio(visit2);
 
-          // Search term filter
+          // Search term filter (whitespace-tolerant across service, folio, despachador/tech, and clave)
           if (searchTerm) {
-            const term = searchTerm.toLowerCase();
             const matchSearch =
-              sNum.toLowerCase().includes(term) ||
-              sharedFolio.toLowerCase().includes(term) ||
-              tech1.toLowerCase().includes(term) ||
-              tech2.toLowerCase().includes(term) ||
-              clave1.toLowerCase().includes(term) ||
-              clave2.toLowerCase().includes(term) ||
-              (visit1.ticketCode || '').toLowerCase().includes(term) ||
-              (visit2.ticketCode || '').toLowerCase().includes(term);
+              matchesNormalizedSearchTerm(sNum, searchTerm) ||
+              matchesNormalizedSearchTerm(sharedFolio, searchTerm) ||
+              matchesNormalizedSearchTerm(tech1, searchTerm) ||
+              matchesNormalizedSearchTerm(tech2, searchTerm) ||
+              matchesNormalizedSearchTerm(clave1, searchTerm) ||
+              matchesNormalizedSearchTerm(clave2, searchTerm) ||
+              matchesNormalizedSearchTerm(visit1.ticketCode, searchTerm) ||
+              matchesNormalizedSearchTerm(visit2.ticketCode, searchTerm);
             if (!matchSearch) continue;
           }
 
@@ -384,7 +392,7 @@ export function detectIncoherentEvents(
             secondRawRowData: visit2.rawRowData,
             diffDays,
             incoherenceType,
-            isSameTech: tech1.toLowerCase() === tech2.toLowerCase(),
+            isSameTech: normalizeOperarioCodeForMatch(tech1).toLowerCase() === normalizeOperarioCodeForMatch(tech2).toLowerCase(),
             affectedTech: tech1,
             severity
           });
@@ -412,7 +420,7 @@ export function calculateTechnicianIncoherenceSummaries(
   // Count total initial visits per technician
   const firstVisitsByTech = new Map<string, number>();
   allRecords.forEach(r => {
-    const t = (r.technician || '').trim();
+    const t = cleanCodeWhitespace(r.technician);
     if (!t) return;
     firstVisitsByTech.set(t, (firstVisitsByTech.get(t) || 0) + 1);
   });

@@ -28,17 +28,29 @@ import { GoogleDriveBackupView } from './components/GoogleDriveBackupView';
 import { AjustesView } from './components/AjustesView';
 import { ExportReportModal } from './components/ExportReportModal';
 import { getTodayStr, getPastDateStr } from './utils/dateUtils';
-import { saveZones, saveCableRules, saveParsedIpData, savePrintedServices, saveCablePendingTasks } from './utils/ipCablesStorage';
+import { saveZones, saveCableRules, saveParsedIpData, savePrintedServices, saveCablePendingTasks, saveCableAfectaciones } from './utils/ipCablesStorage';
 import { loadReportSettings, saveReportSettings } from './utils/settingsUtils';
 import { saveWordReportProfiles } from './utils/wordProfileUtils';
+import { saveIncoherentConfig } from './utils/incoherentAuditHelper';
+import { buildFullSystemBackupPayload } from './utils/exportUtils';
 import {
-  loadCentrosTelefonicos,
+  saveOperarios,
+  saveAttendanceReasons,
+  saveAttendanceStore,
+  saveAttendanceNotesStore,
+  saveOperariosPlanConfig,
+  saveIntReparadasUploadMeta,
+  saveOperariosWordSettings
+} from './utils/operariosStorage';
+import {
+  processHubReportesExcel,
+  processHubIpCablesExcel,
+  processHubIntReparadasExcel
+} from './utils/hubExcelImporter';
+import {
   saveCentrosTelefonicos,
-  loadPlanesCalidad,
   savePlanesCalidad,
-  loadQualityCustomization,
   saveQualityCustomization,
-  loadQualityDailyRecords,
   saveQualityDailyRecord
 } from './utils/qualityIndicatorsStorage';
 import { ReportSettings } from './types';
@@ -168,20 +180,16 @@ export default function App() {
   ) => {
     if (getAutoDriveBackupEnabled() && currentUser?.isAuthenticated && currentUser.accessToken) {
       setSyncStatus('syncing');
-      uploadBackupToDrive(currentUser.accessToken, {
-        version: '3.0.0',
-        exportedAt: new Date().toISOString(),
-        centrales: updatedCentrales,
-        workGroups: updatedWorkGroups,
-        reports: updatedReports,
-        repairRecords: updatedRepairs,
-        customTables: updatedCustomTables,
-        repairColumnMapping: updatedMapping,
-        qualityCentros: loadCentrosTelefonicos(),
-        qualityPlanes: loadPlanesCalidad(),
-        qualityCustomization: loadQualityCustomization(),
-        qualityDailyRecords: loadQualityDailyRecords()
-      }, 'auto')
+      const fullPayload = buildFullSystemBackupPayload(
+        updatedCentrales,
+        updatedWorkGroups,
+        updatedReports,
+        updatedRepairs,
+        updatedCustomTables,
+        updatedMapping,
+        currentUser?.email
+      );
+      uploadBackupToDrive(currentUser.accessToken, fullPayload, 'auto')
         .then(() => setSyncStatus('synced'))
         .catch(err => {
           console.warn('Auto drive backup error:', err);
@@ -251,8 +259,14 @@ export default function App() {
       if (backup.cablePendingTasks && Array.isArray(backup.cablePendingTasks)) {
         saveCablePendingTasks(backup.cablePendingTasks);
       }
+      if (backup.cableAfectaciones && Array.isArray(backup.cableAfectaciones)) {
+        saveCableAfectaciones(backup.cableAfectaciones);
+      }
       if (backup.wordReportProfiles && Array.isArray(backup.wordReportProfiles)) {
         saveWordReportProfiles(backup.wordReportProfiles);
+      }
+      if (backup.incoherentConfig) {
+        saveIncoherentConfig(backup.incoherentConfig, currentUser?.email);
       }
       if (backup.qualityCentros && Array.isArray(backup.qualityCentros)) {
         saveCentrosTelefonicos(backup.qualityCentros);
@@ -262,6 +276,40 @@ export default function App() {
       }
       if (backup.qualityCustomization && typeof backup.qualityCustomization === 'object') {
         saveQualityCustomization(backup.qualityCustomization);
+      }
+      if (backup.operariosConfig) {
+        if (Array.isArray(backup.operariosConfig.operarios)) {
+          saveOperarios(backup.operariosConfig.operarios);
+        }
+        if (Array.isArray(backup.operariosConfig.reasons)) {
+          saveAttendanceReasons(backup.operariosConfig.reasons);
+        }
+        if (backup.operariosConfig.planConfig) {
+          saveOperariosPlanConfig(backup.operariosConfig.planConfig);
+        }
+        if (backup.operariosConfig.wordSettings) {
+          saveOperariosWordSettings(backup.operariosConfig.wordSettings);
+        }
+      }
+      if (backup.customTableDefinitions && Array.isArray(backup.customTableDefinitions) && !backup.customTables) {
+        const existingById = new Map<string, CustomTableSchema>(customTables.map(t => [t.id, t]));
+        let changed = false;
+        const mergedSchemas: CustomTableSchema[] = [...customTables];
+        backup.customTableDefinitions.forEach(def => {
+          const existing = existingById.get(def.id);
+          if (!existing) {
+            mergedSchemas.push({
+              ...def,
+              rowCount: 0,
+              data: []
+            });
+            changed = true;
+          }
+        });
+        if (changed) {
+          setCustomTables(mergedSchemas);
+          saveCustomTables(mergedSchemas, currentUser?.email);
+        }
       }
     }
 
@@ -288,7 +336,21 @@ export default function App() {
       if (backup.qualityDailyRecords && Array.isArray(backup.qualityDailyRecords)) {
         backup.qualityDailyRecords.forEach(r => saveQualityDailyRecord(r));
       }
+      if (backup.operariosData) {
+        if (backup.operariosData.attendanceStore) {
+          saveAttendanceStore(backup.operariosData.attendanceStore);
+        }
+        if (backup.operariosData.attendanceNotesStore) {
+          saveAttendanceNotesStore(backup.operariosData.attendanceNotesStore);
+        }
+        if (backup.operariosData.intReparadasUploadMeta) {
+          saveIntReparadasUploadMeta(backup.operariosData.intReparadasUploadMeta);
+        }
+      }
     }
+
+    // Notify active module views (Operarios, Incoherent Audit, etc.) to reload restored stores
+    window.dispatchEvent(new CustomEvent('telecomstat_backup_imported'));
 
     // Trigger auto backup to Drive
     triggerAutoDriveBackup(
@@ -318,20 +380,16 @@ export default function App() {
     setIsSavingBeforeLogout(true);
     if (currentUser?.accessToken) {
       try {
-        await uploadBackupToDrive(currentUser.accessToken, {
-          version: '3.0.0',
-          exportedAt: new Date().toISOString(),
+        const fullPayload = buildFullSystemBackupPayload(
           centrales,
           workGroups,
           reports,
           repairRecords,
           customTables,
-          repairColumnMapping: columnMapping,
-          qualityCentros: loadCentrosTelefonicos(),
-          qualityPlanes: loadPlanesCalidad(),
-          qualityCustomization: loadQualityCustomization(),
-          qualityDailyRecords: loadQualityDailyRecords()
-        }, 'logout_backup');
+          columnMapping,
+          currentUser?.email
+        );
+        await uploadBackupToDrive(currentUser.accessToken, fullPayload, 'logout_backup');
       } catch (err) {
         console.warn('Error saving backup before logout:', err);
       }
@@ -456,6 +514,38 @@ export default function App() {
     createdAt: ''
   };
 
+  const handleQuickUploadReportesFromHub = async (file: File): Promise<string> => {
+    const res = await processHubReportesExcel(file, centrales, workGroups);
+    handleImportExcelReportsAdvanced(
+      res.reports,
+      res.uniqueDates,
+      'replace',
+      res.centralesToAdd,
+      res.groupsToAdd
+    );
+    return res.summaryText;
+  };
+
+  const handleQuickUploadIpCablesFromHub = async (file: File): Promise<string> => {
+    const res = await processHubIpCablesExcel(file);
+    return res.summaryText;
+  };
+
+  const handleQuickUploadReparadasFromHub = async (file: File): Promise<string> => {
+    const res = await processHubIntReparadasExcel(
+      file,
+      columnMapping,
+      repairRecords,
+      centrales,
+      workGroups
+    );
+    if (res.updatedMapping) {
+      handleUpdateColumnMapping(res.updatedMapping);
+    }
+    handleUpdateRepairRecords(res.merged);
+    return res.summaryText;
+  };
+
   // 1. Modules Hub View ("Cuadrados")
   if (activeModule === 'hub') {
     return (
@@ -467,6 +557,9 @@ export default function App() {
           syncStatus={syncStatus}
           isDarkMode={theme === 'dark'}
           onToggleTheme={toggleTheme}
+          onQuickUploadReportes={handleQuickUploadReportesFromHub}
+          onQuickUploadIpCables={handleQuickUploadIpCablesFromHub}
+          onQuickUploadReparadas={handleQuickUploadReparadasFromHub}
         />
 
         {/* Logout Modal */}

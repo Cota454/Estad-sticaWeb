@@ -18,6 +18,11 @@ import {
   PairFilterOptions,
   CrossSourceMode
 } from '../utils/pairCannibalizationHelper';
+import {
+  cleanCodeWhitespace,
+  normalizeOperarioCodeForMatch,
+  matchesNormalizedSearchTerm
+} from '../utils/operariosAnalyzer';
 
 interface AuditoriaTerminalesParesViewProps {
   repairRecords: RepairRecord[];
@@ -131,10 +136,9 @@ export const AuditoriaTerminalesParesView: React.FC<AuditoriaTerminalesParesView
   const filteredTechnicianRanking = useMemo(() => {
     let list = [...fullTechnicianRanking];
 
-    // Filter by search name
-    if (rankingSearchTerm.trim()) {
-      const q = rankingSearchTerm.trim().toLowerCase();
-      list = list.filter(t => t.technician.toLowerCase().includes(q));
+    // Filter by search name (tolerant to whitespace differences)
+    if (cleanCodeWhitespace(rankingSearchTerm)) {
+      list = list.filter(t => matchesNormalizedSearchTerm(t.technician, rankingSearchTerm));
     }
 
     // Sort order
@@ -176,24 +180,26 @@ export const AuditoriaTerminalesParesView: React.FC<AuditoriaTerminalesParesView
       }
 
       // Technician Filter
-      if (selectedTechFilter !== 'all' && ev.suspectedTechnician !== selectedTechFilter) {
+      if (
+        selectedTechFilter !== 'all' &&
+        normalizeOperarioCodeForMatch(ev.suspectedTechnician) !== normalizeOperarioCodeForMatch(selectedTechFilter)
+      ) {
         return false;
       }
 
-      // General Search Term (matches service 1, service 2, ticket, terminal, cable)
-      if (generalSearchTerm.trim()) {
-        const q = generalSearchTerm.trim().toLowerCase();
+      // General Search Term (matches service 1, service 2, ticket, terminal, cable, technician)
+      if (cleanCodeWhitespace(generalSearchTerm)) {
         const matches =
-          ev.firstService.toLowerCase().includes(q) ||
-          ev.secondService.toLowerCase().includes(q) ||
-          ev.firstTicket.toLowerCase().includes(q) ||
-          ev.secondTicket.toLowerCase().includes(q) ||
-          ev.cable.toLowerCase().includes(q) ||
-          ev.firstTerminal.toLowerCase().includes(q) ||
-          ev.secondTerminal.toLowerCase().includes(q) ||
-          ev.suspectedTechnician.toLowerCase().includes(q) ||
-          ev.secondTech.toLowerCase().includes(q) ||
-          (ev.secondSourceLabel && ev.secondSourceLabel.toLowerCase().includes(q));
+          matchesNormalizedSearchTerm(ev.firstService, generalSearchTerm) ||
+          matchesNormalizedSearchTerm(ev.secondService, generalSearchTerm) ||
+          matchesNormalizedSearchTerm(ev.firstTicket, generalSearchTerm) ||
+          matchesNormalizedSearchTerm(ev.secondTicket, generalSearchTerm) ||
+          matchesNormalizedSearchTerm(ev.cable, generalSearchTerm) ||
+          matchesNormalizedSearchTerm(ev.firstTerminal, generalSearchTerm) ||
+          matchesNormalizedSearchTerm(ev.secondTerminal, generalSearchTerm) ||
+          matchesNormalizedSearchTerm(ev.suspectedTechnician, generalSearchTerm) ||
+          matchesNormalizedSearchTerm(ev.secondTech, generalSearchTerm) ||
+          matchesNormalizedSearchTerm(ev.secondSourceLabel, generalSearchTerm);
         if (!matches) return false;
       }
 

@@ -428,7 +428,7 @@ export const CableAfectacionesModal: React.FC<CableAfectacionesModalProps> = ({
                 </div>
 
                 <p className="text-xs text-slate-400 leading-relaxed">
-                  Solo se aplicará a los servicios cuya <strong>Fecha de Reporte</strong> caiga dentro de esta ventana de tiempo. Si deja ambas fechas vacías, aplicará de forma continua.
+                  Solo se aplicará a los servicios cuya <strong>Fecha Cierre</strong> (o Fecha de Reporte si no existe Fecha Cierre) caiga dentro de esta ventana de tiempo. Si deja ambas fechas vacías, aplicará de forma continua.
                 </p>
 
                 <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">

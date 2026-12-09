@@ -1,4 +1,4 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useMemo, useEffect } from 'react';
 import {
   BarChart, Bar, LineChart, Line, AreaChart, Area, XAxis, YAxis, CartesianGrid, Tooltip,
   ResponsiveContainer, Legend, LabelList
@@ -26,13 +26,18 @@ import { AuditoriaTerminalesParesView } from './AuditoriaTerminalesParesView';
 import { MONTH_NAMES_ES } from '../utils/dateUtils';
 import { filterReportsByMonthYear } from '../utils/statCalculations';
 import {
-  parseExcelFileToRawTable, processRepairRowsWithMapping, createCustomTableFromExcel, RawExcelSheetData
+  parseExcelFileToRawTable, processRepairRowsWithMapping, createCustomTableFromExcel, mergeNewRepairRecords, RawExcelSheetData
 } from '../utils/excelRepairParser';
 import { downloadJSONBackup } from '../utils/exportUtils';
 import { CopyTableButton } from './CopyButton';
 import { GoogleDriveBackupView } from './GoogleDriveBackupView';
 import { ComparativeTrendsDashboard } from './ComparativeTrendsDashboard';
 import { saveIntReparadasUploadMeta } from '../utils/operariosStorage';
+import {
+  cleanCodeWhitespace,
+  normalizeOperarioCodeForMatch,
+  matchesNormalizedSearchTerm
+} from '../utils/operariosAnalyzer';
 
 interface AnalisisReparacionesViewProps {
   centrales: Central[];
@@ -165,6 +170,18 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
   // Local Copy of Mapping Form State
   const [mappingForm, setMappingForm] = useState<RepairColumnMapping>(columnMapping);
 
+  useEffect(() => {
+    setMappingForm(columnMapping);
+  }, [columnMapping]);
+
+  useEffect(() => {
+    const syncIncoherent = () => {
+      setIncoherentConfig(loadIncoherentConfig(currentUser?.email));
+    };
+    window.addEventListener('telecomstat_backup_imported', syncIncoherent);
+    return () => window.removeEventListener('telecomstat_backup_imported', syncIncoherent);
+  }, [currentUser?.email]);
+
   // History Tab State
   const [historySearchQuery, setHistorySearchQuery] = useState<string>('');
   const [historyCentralFilter, setHistoryCentralFilter] = useState<string>('all');
@@ -173,47 +190,7 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
   const [historyPage, setHistoryPage] = useState<number>(1);
   const historyPageSize = 50;
 
-  // Helper function to merge incoming records into history without duplicating folios/tickets
-  const mergeNewRepairRecords = (
-    existingRecords: RepairRecord[],
-    incomingRecords: RepairRecord[]
-  ): { merged: RepairRecord[]; addedCount: number; skippedCount: number } => {
-    const existingKeysSet = new Set<string>();
-
-    existingRecords.forEach(r => {
-      if (r.ticketCode) {
-        existingKeysSet.add(`${r.ticketCode.trim().toLowerCase()}_${(r.date || '').trim()}_${(r.claveCode || '').trim().toLowerCase()}`);
-      }
-      const comboKey = `${(r.serviceNumber || '').trim().toLowerCase()}_${(r.centralName || '').trim().toLowerCase()}_${(r.date || '').trim()}_${(r.claveCode || '').trim().toLowerCase()}`;
-      if (comboKey) {
-        existingKeysSet.add(comboKey);
-      }
-    });
-
-    const newOnly: RepairRecord[] = [];
-    let skippedCount = 0;
-
-    incomingRecords.forEach(rec => {
-      const tKey = rec.ticketCode ? `${rec.ticketCode.trim().toLowerCase()}_${(rec.date || '').trim()}_${(rec.claveCode || '').trim().toLowerCase()}` : '';
-      const cKey = `${(rec.serviceNumber || '').trim().toLowerCase()}_${(rec.centralName || '').trim().toLowerCase()}_${(rec.date || '').trim()}_${(rec.claveCode || '').trim().toLowerCase()}`;
-
-      const isDuplicate = (tKey && existingKeysSet.has(tKey)) || (cKey && existingKeysSet.has(cKey));
-
-      if (isDuplicate) {
-        skippedCount++;
-      } else {
-        newOnly.push(rec);
-        if (tKey) existingKeysSet.add(tKey);
-        if (cKey) existingKeysSet.add(cKey);
-      }
-    });
-
-    return {
-      merged: [...existingRecords, ...newOnly],
-      addedCount: newOnly.length,
-      skippedCount
-    };
-  };
+  // Merge helper imported from utils/excelRepairParser.ts
 
   // Custom Table Form State
   const [newTableName, setNewTableName] = useState<string>('');
@@ -401,7 +378,8 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
   const allTechniciansList = useMemo(() => {
     const set = new Set<string>();
     repairRecords.forEach(r => {
-      if (r.technician && r.technician.trim()) set.add(r.technician.trim());
+      const cleaned = cleanCodeWhitespace(r.technician);
+      if (cleaned) set.add(cleaned);
     });
     return Array.from(set).sort();
   }, [repairRecords]);
@@ -766,8 +744,9 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
   const availableTechnicians = useMemo(() => {
     const set = new Set<string>();
     repairRecords.forEach(r => {
-      if (r.technician && r.technician.trim()) {
-        set.add(r.technician.trim());
+      const cleaned = cleanCodeWhitespace(r.technician);
+      if (cleaned) {
+        set.add(cleaned);
       }
     });
     return Array.from(set).sort((a, b) => a.localeCompare(b));
@@ -801,7 +780,10 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
         if (repeatedDateFrom || repeatedDateTo) return;
       }
 
-      if (repeatedTechFilter !== 'all' && r.technician !== repeatedTechFilter) {
+      if (
+        repeatedTechFilter !== 'all' &&
+        normalizeOperarioCodeForMatch(r.technician) !== normalizeOperarioCodeForMatch(repeatedTechFilter)
+      ) {
         return;
       }
 
@@ -850,12 +832,11 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
     }
 
     if (repeatedSearchTerm.trim()) {
-      const term = repeatedSearchTerm.toLowerCase();
       list = list.filter(item =>
-        item.serviceNumber.toLowerCase().includes(term) ||
-        item.latestCable.toLowerCase().includes(term) ||
-        item.latestTech.toLowerCase().includes(term) ||
-        Array.from(item.centralNames).some(c => c.toLowerCase().includes(term))
+        matchesNormalizedSearchTerm(item.serviceNumber, repeatedSearchTerm) ||
+        matchesNormalizedSearchTerm(item.latestCable, repeatedSearchTerm) ||
+        matchesNormalizedSearchTerm(item.latestTech, repeatedSearchTerm) ||
+        Array.from(item.centralNames).some(c => matchesNormalizedSearchTerm(c, repeatedSearchTerm))
       );
     }
 
@@ -1213,8 +1194,11 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
   // 2. Events filtered by Technician for the Detailed Cases Table:
   const rawIncoherentEvents = useMemo(() => {
     if (incoherentTechFilter === 'all') return allIncoherentEvents;
+    const targetNorm = normalizeOperarioCodeForMatch(incoherentTechFilter);
     return allIncoherentEvents.filter(
-      evt => evt.firstTech === incoherentTechFilter || evt.secondTech === incoherentTechFilter
+      evt =>
+        normalizeOperarioCodeForMatch(evt.firstTech) === targetNorm ||
+        normalizeOperarioCodeForMatch(evt.secondTech) === targetNorm
     );
   }, [allIncoherentEvents, incoherentTechFilter]);
 
@@ -1237,10 +1221,9 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
   const filteredRankingSummaries = useMemo(() => {
     let list = [...allTechnicianIncoherenceSummaries];
 
-    // Filter by Operario if text search is provided
-    if (rankingOperarioFilter.trim()) {
-      const term = rankingOperarioFilter.toLowerCase().trim();
-      list = list.filter(t => t.technician.toLowerCase().includes(term));
+    // Filter by Operario if text search is provided (tolerant to whitespace differences)
+    if (cleanCodeWhitespace(rankingOperarioFilter)) {
+      list = list.filter(t => matchesNormalizedSearchTerm(t.technician, rankingOperarioFilter));
     }
 
     // Sort: Mayor a Menor vs Menor a Mayor
@@ -1294,7 +1277,7 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
     filteredRepairs.forEach(r => {
       const clave = (r.claveCode || 'C-01 Sin Clave').trim();
       const central = (r.centralName || 'Central General').trim();
-      const tech = (r.technician || 'Sin Técnico Asignado').trim();
+      const tech = cleanCodeWhitespace(r.technician) || 'Sin Técnico Asignado';
 
       if (keysCentralFilter !== 'all' && r.centralId !== keysCentralFilter && central !== keysCentralFilter) {
         return;
@@ -1341,7 +1324,7 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
     }> = {};
 
     filteredRepairs.forEach(r => {
-      const tName = r.technician || 'Brigada de Campo';
+      const tName = cleanCodeWhitespace(r.technician) || 'Brigada de Campo';
       if (!techMap[tName]) {
         techMap[tName] = {
           name: tName,
@@ -1385,15 +1368,14 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
 
   // Search Results for Ticket Audit Tool
   const auditSearchResults = useMemo(() => {
-    if (!auditSearchQuery.trim()) return repairRecords.slice(0, 10);
-    const q = auditSearchQuery.toLowerCase().trim();
+    if (!cleanCodeWhitespace(auditSearchQuery)) return repairRecords.slice(0, 10);
     return repairRecords.filter(r =>
-      (r.ticketCode && r.ticketCode.toLowerCase().includes(q)) ||
-      (r.serviceNumber && r.serviceNumber.toLowerCase().includes(q)) ||
-      (r.technician && r.technician.toLowerCase().includes(q)) ||
-      (r.centralName && r.centralName.toLowerCase().includes(q)) ||
-      (r.cable && r.cable.toLowerCase().includes(q)) ||
-      (r.claveCode && r.claveCode.toLowerCase().includes(q))
+      matchesNormalizedSearchTerm(r.ticketCode, auditSearchQuery) ||
+      matchesNormalizedSearchTerm(r.serviceNumber, auditSearchQuery) ||
+      matchesNormalizedSearchTerm(r.technician, auditSearchQuery) ||
+      matchesNormalizedSearchTerm(r.centralName, auditSearchQuery) ||
+      matchesNormalizedSearchTerm(r.cable, auditSearchQuery) ||
+      matchesNormalizedSearchTerm(r.claveCode, auditSearchQuery)
     ).slice(0, 20);
   }, [repairRecords, auditSearchQuery]);
 
@@ -1647,14 +1629,13 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
         return false;
       }
 
-      if (historySearchQuery.trim()) {
-        const q = historySearchQuery.toLowerCase().trim();
-        const matchTicket = r.ticketCode ? r.ticketCode.toLowerCase().includes(q) : false;
-        const matchService = r.serviceNumber ? r.serviceNumber.toLowerCase().includes(q) : false;
-        const matchCentral = r.centralName ? r.centralName.toLowerCase().includes(q) : false;
-        const matchTech = r.technician ? r.technician.toLowerCase().includes(q) : false;
-        const matchIssue = r.issueType ? r.issueType.toLowerCase().includes(q) : false;
-        const matchClave = r.claveCode ? r.claveCode.toLowerCase().includes(q) : false;
+      if (cleanCodeWhitespace(historySearchQuery)) {
+        const matchTicket = matchesNormalizedSearchTerm(r.ticketCode, historySearchQuery);
+        const matchService = matchesNormalizedSearchTerm(r.serviceNumber, historySearchQuery);
+        const matchCentral = matchesNormalizedSearchTerm(r.centralName, historySearchQuery);
+        const matchTech = matchesNormalizedSearchTerm(r.technician, historySearchQuery);
+        const matchIssue = matchesNormalizedSearchTerm(r.issueType, historySearchQuery);
+        const matchClave = matchesNormalizedSearchTerm(r.claveCode, historySearchQuery);
         if (!matchTicket && !matchService && !matchCentral && !matchTech && !matchIssue && !matchClave) {
           return false;
         }
@@ -1744,9 +1725,9 @@ export const AnalisisReparacionesView: React.FC<AnalisisReparacionesViewProps> =
             )}
 
             <button
-              onClick={() => downloadJSONBackup(centrales, workGroups, reports, repairRecords, customTables, columnMapping)}
+              onClick={() => downloadJSONBackup(centrales, workGroups, reports, repairRecords, customTables, columnMapping, currentUser?.email)}
               className="flex items-center space-x-2 px-4 py-2.5 bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-bold rounded-xl transition-all shadow-lg shadow-emerald-600/20 border border-emerald-400/30"
-              title="Guardar copia de seguridad en JSON de todo el sistema"
+              title="Guardar copia de seguridad completa de todas las configuraciones y datos del sistema"
             >
               <Save className="w-4 h-4" />
               <span>Guardar Backup JSON</span>

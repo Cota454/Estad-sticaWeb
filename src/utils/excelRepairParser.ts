@@ -112,7 +112,7 @@ export function processRepairRowsWithMapping(
     const rawCentral = String(row[mapping.centralCol] || '').trim();
     const rawService = String(row[mapping.serviceCol] || '').trim();
     const rawTicket = mapping.ticketCol ? String(row[mapping.ticketCol] || '').trim() : '';
-    const rawTech = mapping.technicianCol ? String(row[mapping.technicianCol] || '').trim() : '';
+    const rawTech = mapping.technicianCol ? String(row[mapping.technicianCol] || '').replace(/[\s\u00A0]+/g, ' ').trim() : '';
     const rawCable = mapping.cableCol ? String(row[mapping.cableCol] || '').trim() : (mapping.issueCol ? String(row[mapping.issueCol] || '').trim() : '');
     
     // Auto-detect or extract Terminal
@@ -155,7 +155,7 @@ export function processRepairRowsWithMapping(
     // Deduplicate exact duplicate rows (same ticket/folio on same date with same clave)
     const rawClaveLower = String(rawClave || '').trim().toLowerCase();
     const rawDateLower = String(rawDate || '').trim().toLowerCase();
-    const rawTechLower = String(rawTech || '').trim().toLowerCase();
+    const rawTechLower = String(rawTech || '').replace(/[\s\u00A0]+/g, '').toLowerCase();
     const dedupKey = ticketLower
       ? `${ticketLower}_${rawDateLower}_${rawClaveLower}_${rawTechLower}`
       : `${serviceLower}_${centralLower}_${rawDateLower}_${rawClaveLower}`;
@@ -265,5 +265,49 @@ export function createCustomTableFromExcel(
     createdDate: getTodayStr(),
     rowCount: processedData.length,
     data: processedData
+  };
+}
+
+/**
+ * Merges incoming repair records into existing history without duplicating tickets or service/central/date/clave keys
+ */
+export function mergeNewRepairRecords(
+  existingRecords: RepairRecord[],
+  incomingRecords: RepairRecord[]
+): { merged: RepairRecord[]; addedCount: number; skippedCount: number } {
+  const existingKeysSet = new Set<string>();
+
+  existingRecords.forEach(r => {
+    if (r.ticketCode) {
+      existingKeysSet.add(`${r.ticketCode.trim().toLowerCase()}_${(r.date || '').trim()}_${(r.claveCode || '').trim().toLowerCase()}`);
+    }
+    const comboKey = `${(r.serviceNumber || '').trim().toLowerCase()}_${(r.centralName || '').trim().toLowerCase()}_${(r.date || '').trim()}_${(r.claveCode || '').trim().toLowerCase()}`;
+    if (comboKey) {
+      existingKeysSet.add(comboKey);
+    }
+  });
+
+  const newOnly: RepairRecord[] = [];
+  let skippedCount = 0;
+
+  incomingRecords.forEach(rec => {
+    const tKey = rec.ticketCode ? `${rec.ticketCode.trim().toLowerCase()}_${(rec.date || '').trim()}_${(rec.claveCode || '').trim().toLowerCase()}` : '';
+    const cKey = `${(rec.serviceNumber || '').trim().toLowerCase()}_${(rec.centralName || '').trim().toLowerCase()}_${(rec.date || '').trim()}_${(rec.claveCode || '').trim().toLowerCase()}`;
+
+    const isDuplicate = (tKey && existingKeysSet.has(tKey)) || (cKey && existingKeysSet.has(cKey));
+
+    if (isDuplicate) {
+      skippedCount++;
+    } else {
+      newOnly.push(rec);
+      if (tKey) existingKeysSet.add(tKey);
+      if (cKey) existingKeysSet.add(cKey);
+    }
+  });
+
+  return {
+    merged: [...existingRecords, ...newOnly],
+    addedCount: newOnly.length,
+    skippedCount
   };
 }

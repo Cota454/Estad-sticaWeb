@@ -188,7 +188,7 @@ export function buildOperariosPdfBlob(params: PdfGeneratorParams): Blob {
   const planBasisLabel =
     planBasis === 'attendance'
       ? 'Días Laborales (Asistencia: Trabajando)'
-      : 'Días Trabajados (Fecha de Cierre Excel)';
+      : 'Días Trabajados (Fecha Cierre Excel)';
 
   const excelSourceDisplay = settings.excelSourceOverride.trim()
     ? settings.excelSourceOverride.trim()
@@ -558,7 +558,7 @@ export function buildOperariosPdfBlob(params: PdfGeneratorParams): Blob {
 
     if (sec.showProductivityComments) {
       drawNoteBelowTable(
-        'Nota Metodológica: "Días Trabajado" cuenta fechas únicas en la columna Fecha de Cierre (cruce exacto Código = Despachador). "Rep. Efectivas" contabiliza los trabajos en Teléfono o Servicio. "Total Plan" multiplica los días laborales por el plan diario. "Diferencia" se destaca en verde (> 0) y rojo suave (< 0).'
+        'Nota Metodológica: "Días Trabajado" cuenta fechas únicas en la columna Fecha Cierre (cruce exacto Código = Despachador). "Rep. Efectivas" contabiliza los trabajos en Teléfono o Servicio. "Total Plan" multiplica los días laborales por el plan diario. "Diferencia" se destaca en verde (> 0) y rojo suave (< 0).'
       );
     }
   }
@@ -610,9 +610,16 @@ export function buildOperariosPdfBlob(params: PdfGeneratorParams): Blob {
         detailTextParts.push('Asistencia regular sin ausencias ni novedades.');
       } else {
         row.justificaciones.forEach(j => {
-          const descPart = j.description ? ` — ${j.description}` : '';
+          const notesMap = j.customNotesByDate || {};
+          const hasPerDateNotes = Object.keys(notesMap).length > 0;
+          const dateStrings = j.dates.map(d => {
+            const shortD = formatShortDate(d);
+            const note = notesMap[d];
+            return note ? `${shortD} ("${note}")` : shortD;
+          });
+          const descPart = !hasPerDateNotes && j.description ? ` — ${j.description}` : '';
           detailTextParts.push(
-            `• ${j.reasonName} (Justificado, ${j.count}d): ${j.dates.map(formatShortDate).join(', ')}${descPart}`
+            `• ${j.reasonName} (Justificado, ${j.count}d): ${dateStrings.join(', ')}${descPart}`
           );
         });
         if (hasUnjust) {
@@ -803,7 +810,7 @@ export function buildOperariosPdfBlob(params: PdfGeneratorParams): Blob {
 
     if (sec.showAuditComments) {
       drawNoteBelowTable(
-        'Nota de Auditoría: Se contrasta automáticamente el código Despachador y la Fecha de Cierre de IntReparadas contra los días marcados como ausencia o justificación en la pestaña Asistencia.'
+        'Nota de Auditoría: Se contrasta automáticamente el código Despachador y la Fecha Cierre de IntReparadas contra los días marcados como ausencia o justificación en la pestaña Asistencia.'
       );
     }
   }
@@ -1227,7 +1234,7 @@ export function buildOperariosPdfBlob(params: PdfGeneratorParams): Blob {
     if (sec.showDemoraAfectacionesComments) {
       const afSummary =
         centralDemoraAfectacionData.afectacionCols.length > 0
-          ? ` Las columnas de Afectaciones (${centralDemoraAfectacionData.afectacionCols.map(c => c.label).join(', ')}) cuentan las reparaciones cuya Fecha de Cierre coincide con el intervalo de fechas configurado en el Módulo 2.`
+          ? ` Las columnas de Afectaciones (${centralDemoraAfectacionData.afectacionCols.map(c => c.label).join(', ')}) cuentan las reparaciones cuya columna "Fecha Cierre" coincide con el intervalo de fechas configurado en el Módulo 2.`
           : ' No hay afectaciones con rango de fechas activo configuradas actualmente en el Módulo 2.';
       drawNoteBelowTable(
         `Nota Metodológica: Clasificación según la columna "Demora en Días" de IntReparadas: 1 día (< 2), 3 días (< 4, rango 2 a 3 días) y +3 días (> 3).${afSummary}`

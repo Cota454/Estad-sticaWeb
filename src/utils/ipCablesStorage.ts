@@ -388,18 +388,40 @@ export function parseDateToComparableYMD(rawDate: any): string {
 }
 
 /**
- * Extrae y normaliza a YYYY-MM-DD la fecha de reporte de una fila/servicio IP Cable.
+ * Extrae y normaliza a YYYY-MM-DD la fecha de referencia para Afectaciones de una fila/servicio.
+ * Prioriza la columna "Fecha Cierre" / "Fecha de Cierre" y luego usa "fechaReporte" u otras columnas de fecha.
  */
 export function extractItemReportDate(item: IpCableRow): string {
-  // 1. Probar campo formal fechaReporte
+  const raw = item.rawRowData || {};
+  const entries = Object.entries(raw);
+
+  const normKey = (key: string) =>
+    key
+      .trim()
+      .toLowerCase()
+      .normalize('NFD')
+      .replace(/[\u0300-\u036f]/g, '')
+      .replace(/[^a-z0-9]/g, '');
+
+  // 1. Prioridad máxima: columna "Fecha Cierre" / "Fecha de Cierre"
+  const cierreCandidates = ['fechacierre', 'fechadecierre', 'fcierre'];
+  for (const cand of cierreCandidates) {
+    for (const [key, val] of entries) {
+      if (normKey(key) === cand) {
+        const d = parseDateToComparableYMD(val);
+        if (d) return d;
+      }
+    }
+  }
+
+  // 2. Probar campo formal fechaReporte
   if (item.fechaReporte) {
     const d = parseDateToComparableYMD(item.fechaReporte);
     if (d) return d;
   }
 
-  // 2. Probar en rawRowData del Excel
-  const raw = item.rawRowData || {};
-  for (const [key, val] of Object.entries(raw)) {
+  // 3. Fallback: probar otras columnas de fecha en rawRowData del Excel
+  for (const [key, val] of entries) {
     const k = key.trim().toUpperCase();
     if (
       k.includes('FECHA') ||

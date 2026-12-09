@@ -218,7 +218,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {/* 1. Solo Configuraciones */}
                   <button
                     onClick={() => {
-                      downloadConfigBackup(centrales, workGroups, columnMapping, customTables);
+                      downloadConfigBackup(centrales, workGroups, columnMapping, customTables, currentUser?.email);
                       setShowBackupMenu(false);
                     }}
                     className="w-full flex items-start gap-2.5 p-2 rounded-lg hover:bg-indigo-950/60 text-left transition-colors border border-transparent hover:border-indigo-500/30 group"
@@ -260,7 +260,7 @@ export const Header: React.FC<HeaderProps> = ({
                   {/* 3. Copia Completa */}
                   <button
                     onClick={() => {
-                      downloadJSONBackup(centrales, workGroups, reports, repairRecords, customTables, columnMapping);
+                      downloadJSONBackup(centrales, workGroups, reports, repairRecords, customTables, columnMapping, currentUser?.email);
                       setShowBackupMenu(false);
                     }}
                     className="w-full flex items-start gap-2.5 p-2 rounded-lg hover:bg-slate-800 text-left transition-colors border border-transparent hover:border-slate-600 group"
